@@ -54,7 +54,7 @@ struct MyChromeTab: View {
                     .opacity(stage.close ? 0 : 1)
                     .animation(.easeOut(duration: 0.25), value: stage.close)
                     Spacer(minLength: 12)
-                    if account.signedIn { AccountMenu(account: account, ink: backdrop.ink) }
+                    SettingsButton(account: account, ink: backdrop.ink)
                 }
                 if stage.failed {
                     Text("Your Chrome could not be loaded. Close the app and open it again.")
@@ -73,11 +73,11 @@ struct MyChromeTab: View {
             .animation(.snappy(duration: 0.25), value: account.notice)
         }
         .onChange(of: backdrop.bright, initial: true) { _, now in bright = now }
-        .task { await account.refresh() }
+        .task { await account.refresh(); await News.shared.renew(for: account) }
         // Another tab is in front: it holds still.
         .onAppear { stage.asleep = false }
         .onDisappear { stage.asleep = true }
-        .onChange(of: scene) { _, now in if now == .active { Task { await account.refresh() } } }
+        .onChange(of: scene) { _, now in if now == .active { Task { await account.refresh(); await News.shared.renew(for: account) } } }
         .onChange(of: account.player?.chrome?.look, initial: true) { _, look in stage.wear(look) }
         .onChange(of: stage.dressed) { stage.figure?.calmBody = reduceMotion }
         .sensoryFeedback(.impact(flexibility: .soft), trigger: stage.pokes)
@@ -98,25 +98,20 @@ private extension View {
     }
 }
 
-private struct AccountMenu: View {
+private struct SettingsButton: View {
     @ObservedObject var account: HubAccount
     let ink: Color
-    @State private var leaving = false
+    @State private var open = false
 
     var body: some View {
-        Menu {
-            Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { leaving = true }
-        } label: {
-            Image(systemName: "ellipsis").font(.headline).foregroundStyle(ink)
+        Button { open = true } label: {
+            Image(systemName: "gearshape").font(.headline).foregroundStyle(ink)
                 .frame(width: 44, height: 44).contentShape(Circle())
                 .floating(tint: nil, plain: ink.opacity(0.1), in: Circle())
         }
-        .accessibilityLabel("Account")
-        .confirmationDialog("Sign out of the Hub on this iPhone?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { account.signOut() }
-        } message: {
-            Text("Your badges stay on this phone.")
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Settings")
+        .sheet(isPresented: $open) { SettingsSheet(account: account) }
     }
 }
 

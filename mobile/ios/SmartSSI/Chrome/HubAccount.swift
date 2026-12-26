@@ -26,6 +26,8 @@ struct Player: Codable, Equatable {
     /// The Chrome they show; nil when they hold none.
     var chrome: Shown?
     var chromes: [Held]
+    /// Whether the Hub can ring this phone. Absent from a player kept by an older version.
+    var news: Bool?
 }
 
 /// The player's Hub account in the app. Signing in happens on the Hub's own page, in the system's sign-in window;
@@ -51,7 +53,10 @@ final class HubAccount: ObservableObject {
 
     private struct Session: Codable { var token: String; var expiresAt: Double; var device: String? }
     private struct Refusal: Codable { var error: String? }
-    private enum Trouble: Error { case signedOut, refused(String) }
+    private struct Done: Decodable {}
+    private struct Goodbye: Decodable { var appleByHand: Bool }
+    struct BeforeDeleting: Decodable { var walletKey: Bool; var apple: Bool }
+    enum Trouble: Error { case signedOut, refused(String) }
 
     /// Signs this phone in for thirty days, renewed at each use. In the keychain, on this phone only.
     private var device: String?
@@ -133,6 +138,33 @@ final class HubAccount: ObservableObject {
         }
     }
 
+    /// Tells the Hub what may ring this phone; no topic, and it forgets the phone.
+    func tell(phone: String?, topics: [String]) async throws {
+        var body: [String: Any] = ["device": device ?? "", "topics": topics]
+        body["phone"] = phone
+        body["locale"] = Locale.preferredLanguages.first.flatMap { Locale(identifier: $0).language.languageCode?.identifier }
+        #if DEBUG
+        body["sandbox"] = true
+        #endif
+        let _: Done = try await authorized("PUT", body, at: "push")
+    }
+
+    func beforeDeleting() async throws -> BeforeDeleting {
+        try await authorized("GET", nil, at: "account")
+    }
+
+    /// Deletes the account for good. True when the player must still cut the link with Apple themselves.
+    func delete(walletSaved: Bool) async throws -> Bool {
+        do {
+            let bye: Goodbye = try await authorized("DELETE", ["device": device ?? "", "walletSaved": walletSaved], at: "account")
+            forget()
+            return bye.appleByHand
+        } catch Trouble.signedOut {
+            forget()
+            throw Trouble.signedOut
+        }
+    }
+
     private func take(_ ask: () async throws -> Player) async {
         let mine = era
         do {
@@ -149,7 +181,7 @@ final class HubAccount: ObservableObject {
             notice = "You are signed out. Sign in again."
         } catch {
             guard mine == era else { return }
-            notice = words(error)
+            notice = error is URLError && player != nil ? "No connection. This is your Chrome as we last saw it." : words(error)
         }
     }
 
@@ -157,18 +189,19 @@ final class HubAccount: ObservableObject {
         era += 1
         (device, session, player, notice, renewing) = (nil, nil, nil, nil, nil)
         Vault.write(nil)
+        News.shared.forget()
         try? FileManager.default.removeItem(at: Self.cache)
     }
 
     // MARK: Asking the Hub
 
-    private func authorized(_ method: String, _ body: [String: Any]?) async throws -> Player {
+    private func authorized<Answer: Decodable>(_ method: String, _ body: [String: Any]?, at path: String = "me") async throws -> Answer {
         if (session?.expiresAt ?? 0) < Date().timeIntervalSince1970 * 1000 + 60_000 { try await renew() }
         do {
-            return try await call(method, "me", body, token: session?.token)
+            return try await call(method, path, body, token: session?.token)
         } catch Trouble.signedOut {
             try await renew()
-            return try await call(method, "me", body, token: session?.token)
+            return try await call(method, path, body, token: session?.token)
         }
     }
 
@@ -184,7 +217,7 @@ final class HubAccount: ObservableObject {
     }
 
     private func call<Answer: Decodable>(_ method: String, _ path: String, _ body: [String: Any]?, token: String? = nil) async throws -> Answer {
-        var request = URLRequest(url: Self.hub.appending(path: "api/companion/\(path)"), timeoutInterval: 20)
+        var request = URLRequest(url: Self.hub.appending(path: "api/companion/\(path)"), timeoutInterval: method == "DELETE" ? 60 : 20)
         request.httpMethod = method
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -203,9 +236,10 @@ final class HubAccount: ObservableObject {
     /// Nothing about the player is written to disk by the network layer, and no cookie is kept.
     private static let line = URLSession(configuration: .ephemeral)
 
-    private func words(_ error: Error) -> String {
+    func words(_ error: Error) -> String {
         if case Trouble.refused(let text) = error { return text }
-        if error is URLError { return player == nil ? "No connection. Your Chrome comes as soon as you are back online." : "No connection. This is your Chrome as we last saw it." }
+        if case Trouble.signedOut = error { return "You are signed out. Sign in again." }
+        if error is URLError { return "The Hub did not answer. Check your connection, then try again." }
         return "Something went wrong. Try again."
     }
 
