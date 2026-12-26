@@ -16,6 +16,10 @@ struct Look: Codable, Equatable {
     var pieces: [Piece]
     /// The background of its picture: top left, top right, half-way down left and right.
     var backdrop: [String]?
+    /// The body keeps the Hub's graphite: a player without a Chrome who tries something on.
+    var bare: Bool?
+
+    static let graphite = Look(skin: "#3a3c42", outfit: "#3a3c42", accent: "#00ff41", pieces: [], bare: true)
 }
 
 /// The signed-in player, as the Hub tells it.

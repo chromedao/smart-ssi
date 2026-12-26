@@ -85,7 +85,7 @@ final class ChromeFigure {
     }
 
     /// Puts a Chrome's look on, or the graphite one back with nil. The first look is worn at once.
-    func wear(_ look: Look?, turn: Bool) async {
+    func wear(_ look: Look?, turn: Bool, pop: Bool = false) async {
         asked += 1
         let mine = asked
         guard look != look3D else { return }
@@ -104,7 +104,7 @@ final class ChromeFigure {
         var coats: [[Material]] = []
         for cloth in cloths {
             var materials = cloth.graphite
-            for i in materials.indices where look != nil && !cloth.painted[i] {
+            for i in materials.indices where look != nil && look?.bare != true && !cloth.painted[i] {
                 do { materials[i] = try await Wardrobe.skin(look!, mask: cloth.masks[i]?.resource) } catch { NSLog("[chrome] skin failed: %@", String(describing: error)) }
             }
             coats.append(materials)
@@ -117,7 +117,8 @@ final class ChromeFigure {
         } else {
             change?()
             change = nil
-            grown = 1
+            // Tried on: it springs out of the head, without a turn.
+            if !pop || calmBody { grown = 1 }
         }
     }
 

@@ -1,0 +1,668 @@
+[
+ {
+  "model": "afro",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Afro Hair Caramel",
+    "tint": "#623716"
+   },
+   {
+    "name": "Afro Hair Dark Purple",
+    "tint": "#68109c"
+   },
+   {
+    "name": "Afro Hair Lilac",
+    "tint": "#b7a9c2"
+   },
+   {
+    "name": "Afro Hair Moon Silver",
+    "tint": "#626568"
+   },
+   {
+    "name": "Afro Hair Royal Blue",
+    "tint": "#142479"
+   }
+  ]
+ },
+ {
+  "model": "curls",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Bohemian Waves",
+    "tint": "#6b3420"
+   }
+  ]
+ },
+ {
+  "model": "dreadlocks",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Cyber Dreadlocks",
+    "tint": "#d9dce4"
+   },
+   {
+    "name": "Cyber Dreadlocks Forest Green",
+    "tint": "#65a33e"
+   },
+   {
+    "name": "Cyber Dreadlocks Solar Gold",
+    "tint": "#d9cf17"
+   }
+  ]
+ },
+ {
+  "model": "messed-hair",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Messed Hair",
+    "tint": "#d2d6dc"
+   },
+   {
+    "name": "Messed Hair Amber",
+    "tint": "#d4a10b"
+   },
+   {
+    "name": "Messed Hair Crimson",
+    "tint": "#9f244a"
+   },
+   {
+    "name": "Messed Hair Deep Sky Blue",
+    "tint": "#247c9b"
+   },
+   {
+    "name": "Messed Hair Teal",
+    "tint": "#17899a"
+   },
+   {
+    "name": "Messed Hair Pearl",
+    "tint": "#c9c9c9"
+   }
+  ]
+ },
+ {
+  "model": "hair-up",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Hair Up Blonde",
+    "tint": "#e0a544"
+   }
+  ]
+ },
+ {
+  "model": "hair-band",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Hair with Band Mint",
+    "tint": "#15b6a0"
+   }
+  ]
+ },
+ {
+  "model": "bun",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Messy Bun",
+    "tint": "#b257b8"
+   },
+   {
+    "name": "Messy Bun Jade",
+    "tint": "#159573"
+   },
+   {
+    "name": "Messy Bun Lavender",
+    "tint": "#65258b"
+   }
+  ]
+ },
+ {
+  "model": "mohawk",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Rock Hair",
+    "tint": "#35719e"
+   },
+   {
+    "name": "Rock Hair Lime",
+    "tint": "#4d9b17"
+   },
+   {
+    "name": "Rock Hair Mauve",
+    "tint": "#674357"
+   },
+   {
+    "name": "Rock Hair Orchid",
+    "tint": "#a958c1"
+   },
+   {
+    "name": "Rock Hair Ruby",
+    "tint": "#831529"
+   },
+   {
+    "name": "Rock Hair Turquoise",
+    "tint": "#1998a4"
+   }
+  ]
+ },
+ {
+  "model": "floral-crown",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Floral Crown",
+    "tint": "#e3e2e8"
+   },
+   {
+    "name": "Floral Crown Magenta",
+    "tint": "#8a13ca"
+   },
+   {
+    "name": "Floral Crown Neon Lime",
+    "tint": "#cbdf32"
+   },
+   {
+    "name": "Floral Crown Rose Quartz",
+    "tint": "#bca0b9"
+   }
+  ]
+ },
+ {
+  "model": "cyber-horns",
+  "slot": "head",
+  "under": "under-horns",
+  "colors": [
+   {
+    "name": "Cyber Horns",
+    "tint": "#2a2c30"
+   },
+   {
+    "name": "Cyber Horns Emerald",
+    "tint": "#14492a"
+   },
+   {
+    "name": "Cyber Horns Scarlet",
+    "tint": "#4f1d1e"
+   }
+  ]
+ },
+ {
+  "model": "cap-back",
+  "slot": "head",
+  "under": "under-hat",
+  "colors": [
+   {
+    "name": "Baseball Cap Azure",
+    "tint": "#2988c1"
+   },
+   {
+    "name": "Baseball Cap Coral",
+    "tint": "#c97549"
+   },
+   {
+    "name": "Baseball Cap Mint",
+    "tint": "#40a99b"
+   },
+   {
+    "name": "Baseball Cap Violet",
+    "tint": "#6e10b5"
+   }
+  ]
+ },
+ {
+  "model": "brain",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Double Powerful Brain",
+    "tint": "#e8a6c9"
+   },
+   {
+    "name": "Double Powerful Brain Frost",
+    "tint": "#dde5e8"
+   },
+   {
+    "name": "Double Powerful Brain Honey",
+    "tint": "#e4cf8f"
+   }
+  ]
+ },
+ {
+  "model": "horns",
+  "slot": "head",
+  "under": "under-horns",
+  "colors": [
+   {
+    "name": "Flat Horns",
+    "tint": "#0f2f6b"
+   }
+  ]
+ },
+ {
+  "model": "helmet",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Football Helmet",
+    "tint": "#ffffff"
+   }
+  ]
+ },
+ {
+  "model": "helmet-mono",
+  "slot": "head",
+  "colors": [
+   {
+    "name": "Camo Helmet Hot Pink",
+    "tint": "#ff5fb4"
+   },
+   {
+    "name": "Camo Helmet Indigo",
+    "tint": "#5a7dff"
+   }
+  ]
+ },
+ {
+  "model": "fur-hat",
+  "slot": "head",
+  "under": "under-hat",
+  "colors": [
+   {
+    "name": "Fur Hat Blue",
+    "tint": "#091b60"
+   },
+   {
+    "name": "Fur Hat Red",
+    "tint": "#a3214a"
+   },
+   {
+    "name": "Fur Hat Rust",
+    "tint": "#b97050"
+   }
+  ]
+ },
+ {
+  "model": "rabbit",
+  "slot": "head",
+  "under": "under-horns",
+  "colors": [
+   {
+    "name": "Black Cyber Rabbit",
+    "tint": "#dfe6e4"
+   },
+   {
+    "name": "Cyber Rabbit",
+    "tint": "#a3eee0"
+   },
+   {
+    "name": "Cyber Rabbit Fuchsia",
+    "tint": "#cb42e2"
+   },
+   {
+    "name": "Cyber Rabbit Lemon",
+    "tint": "#d4cd40"
+   }
+  ]
+ },
+ {
+  "model": "straw-hat",
+  "slot": "head",
+  "under": "under-hat",
+  "colors": [
+   {
+    "name": "Farmer Hat",
+    "tint": "#c49b69"
+   },
+   {
+    "name": "Farmer Hat Aqua",
+    "tint": "#6edbd1"
+   },
+   {
+    "name": "Farmer Hat Yellow",
+    "tint": "#d7ac63"
+   }
+  ]
+ },
+ {
+  "model": "polygon",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Polygon Glasses",
+    "tint": "#10206a"
+   },
+   {
+    "name": "Royal Blue Polygon Glasses",
+    "tint": "#121841"
+   }
+  ]
+ },
+ {
+  "model": "rainbow",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Rainbow Glasses",
+    "tint": "#f2f2f0"
+   },
+   {
+    "name": "Deep Sky Blue Glasses",
+    "tint": "#2a8fc4"
+   },
+   {
+    "name": "Red Rainbow Glasses",
+    "tint": "#37ee9f"
+   }
+  ]
+ },
+ {
+  "model": "gas-mask",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Gas Mask",
+    "tint": "#2a2c36"
+   },
+   {
+    "name": "Lemon Gas Mask",
+    "tint": "#d4be19"
+   },
+   {
+    "name": "Lilac Gas Mask",
+    "tint": "#ac96bb"
+   },
+   {
+    "name": "Rose Quartz Gas Mask",
+    "tint": "#aa688f"
+   },
+   {
+    "name": "Solar Gold Gas Mask",
+    "tint": "#d3bd00"
+   }
+  ]
+ },
+ {
+  "model": "headphones",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Amber Headphones",
+    "tint": "#b88812"
+   },
+   {
+    "name": "Aqua Headphones",
+    "tint": "#65c6b4"
+   },
+   {
+    "name": "Headphones",
+    "tint": "#c9ced1"
+   },
+   {
+    "name": "Honey Headphones",
+    "tint": "#c89a46"
+   }
+  ]
+ },
+ {
+  "model": "pipe-mask",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Forest Green Pipe Mask",
+    "tint": "#41662a"
+   },
+   {
+    "name": "Frost Pipe Mask",
+    "tint": "#b8c6d2"
+   },
+   {
+    "name": "Pipe Mask",
+    "tint": "#aab3ba"
+   },
+   {
+    "name": "Rust Pipe Mask",
+    "tint": "#ad6550"
+   }
+  ]
+ },
+ {
+  "model": "ear-mask",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Caramel Ear Mask",
+    "tint": "#be904a"
+   },
+   {
+    "name": "Chartreuse Ear Mask",
+    "tint": "#68a407"
+   },
+   {
+    "name": "Coral Ear Mask",
+    "tint": "#bd5544"
+   },
+   {
+    "name": "Ear Mask",
+    "tint": "#10142c"
+   },
+   {
+    "name": "Jade Ear Mask",
+    "tint": "#146148"
+   }
+  ]
+ },
+ {
+  "model": "steampunk",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Crimson Glasses Steampunk",
+    "tint": "#8d193f"
+   },
+   {
+    "name": "Glasses Steampunk",
+    "tint": "#3a3532"
+   },
+   {
+    "name": "Turquoise Glasses Steampunk",
+    "tint": "#258a90"
+   }
+  ]
+ },
+ {
+  "model": "party-neon",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Cherry Party Neon Glasses",
+    "tint": "#fa3155"
+   },
+   {
+    "name": "Lavender Party Neon Glasses",
+    "tint": "#e8bfff"
+   },
+   {
+    "name": "Magenta Party Neon Glasses",
+    "tint": "#e065ed"
+   },
+   {
+    "name": "Party Neon Glasses",
+    "tint": "#73eaff"
+   }
+  ]
+ },
+ {
+  "model": "slim-glow",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Blue Slim Glow Glasses",
+    "tint": "#1745ce"
+   },
+   {
+    "name": "Lime Slim Glow Glasses",
+    "tint": "#b9e541"
+   },
+   {
+    "name": "Mauve Slim Glow Glasses",
+    "tint": "#c6a3c7"
+   },
+   {
+    "name": "Neon Lime Slim Glow Glasses",
+    "tint": "#d2f34b"
+   },
+   {
+    "name": "Orchid Slim Glow Glasses",
+    "tint": "#e09be9"
+   },
+   {
+    "name": "Slim Glow Glasses",
+    "tint": "#4fb2ff"
+   },
+   {
+    "name": "Yellow Slim Glow Glasses",
+    "tint": "#fff292"
+   }
+  ]
+ },
+ {
+  "model": "spike-mask",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Ruby Spike Gas Mask",
+    "tint": "#8b1b29"
+   },
+   {
+    "name": "Scarlet Spike Gas Mask",
+    "tint": "#971d28"
+   },
+   {
+    "name": "Spike Gas Mask",
+    "tint": "#1b1d1f"
+   }
+  ]
+ },
+ {
+  "model": "cyber-glasses",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Cyber Glasses",
+    "tint": "#4fd6d2"
+   },
+   {
+    "name": "Emerald Cyber Glasses",
+    "tint": "#127c53"
+   },
+   {
+    "name": "Fuchsia Cyber Glasses",
+    "tint": "#dc3abc"
+   },
+   {
+    "name": "Moon Silver Cyber Glasses",
+    "tint": "#a6afc3"
+   },
+   {
+    "name": "Teal Cyber Glasses",
+    "tint": "#176c70"
+   },
+   {
+    "name": "Violet Cyber Glasses",
+    "tint": "#5d199a"
+   }
+  ]
+ },
+ {
+  "model": "straw",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Azure Straw",
+    "tint": "#237fb4"
+   },
+   {
+    "name": "Pearl Straw",
+    "tint": "#d9d8d4"
+   },
+   {
+    "name": "Black Straw",
+    "tint": "#24252b"
+   },
+   {
+    "name": "Straw",
+    "tint": "#c69539"
+   }
+  ]
+ },
+ {
+  "model": "cyclop",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Cyclop Glasses",
+    "tint": "#0d1f6e"
+   }
+  ]
+ },
+ {
+  "model": "neon-dark",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Neon Dark Glasses",
+    "tint": "#6ff5c8"
+   }
+  ]
+ },
+ {
+  "model": "beanie",
+  "slot": "head",
+  "under": "under-hat",
+  "colors": [
+   {
+    "name": "Beanie Chartreuse",
+    "tint": "#5b9709"
+   },
+   {
+    "name": "Beanie Cherry",
+    "tint": "#990c35"
+   }
+  ]
+ },
+ {
+  "model": "cap",
+  "slot": "head",
+  "under": "under-hat",
+  "colors": [
+   {
+    "name": "Chrome Cap",
+    "tint": "#2b2a26"
+   },
+   {
+    "name": "c0loria Cap",
+    "tint": "#d23a24"
+   },
+   {
+    "name": "Red c0loria Cap",
+    "tint": "#c23a2c"
+   }
+  ]
+ },
+ {
+  "model": "polygonal-mask",
+  "slot": "face",
+  "colors": [
+   {
+    "name": "Polygonal Mask",
+    "tint": "#12495a"
+   }
+  ]
+ }
+]

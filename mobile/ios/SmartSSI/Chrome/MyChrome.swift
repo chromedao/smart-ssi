@@ -12,9 +12,21 @@ struct MyChromeTab: View {
     @ObservedObject var account: HubAccount
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Trying accessories on, over what the Chrome wears.
+    @State private var fitting = Fitting()
+    @State private var trying = false
+
+    /// The Chrome as it is, everywhere.
+    private var own: Look? { stage.staged ?? account.player?.chrome?.look }
+
+    private func room(_ open: Bool) {
+        trying = open
+        stage.fitting = open
+        if open { Task { await Wardrobe.open() } } else { fitting = Fitting() }
+    }
 
     var body: some View {
-        let backdrop = Backdrop(stage.staged ?? account.player?.chrome?.look)
+        let backdrop = Backdrop(own)
         ZStack(alignment: .topLeading) {
             backdrop.view
             GeometryReader { box in
@@ -48,7 +60,20 @@ struct MyChromeTab: View {
                     .opacity(stage.close ? 0 : 1)
                     .animation(.easeOut(duration: 0.25), value: stage.close)
                     Spacer(minLength: 12)
-                    SettingsButton(account: account, ink: backdrop.ink)
+                    VStack(alignment: .trailing, spacing: 12) {
+                        // Trying on, the whole width is for the hat.
+                        if !trying { SettingsButton(account: account, ink: backdrop.ink).transition(.opacity) }
+                        if stage.ready, !trying {
+                            Button { room(true) } label: {
+                                Label("TRY ON", systemImage: "hanger").font(.footnote.monospaced().bold()).foregroundStyle(backdrop.ink)
+                                    .padding(.horizontal, 14).frame(minHeight: 44).contentShape(Capsule())
+                                    .floating(tint: nil, plain: backdrop.ink.opacity(0.1), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Try accessories on")
+                            .transition(.opacity)
+                        }
+                    }
                 }
                 if stage.failed {
                     Text("Your Chrome could not be loaded. Close the app and open it again.")
@@ -60,11 +85,18 @@ struct MyChromeTab: View {
                         .font(.caption.monospacedDigit()).foregroundStyle(backdrop.ink.opacity(0.75)).allowsHitTesting(false)
                 }
                 Spacer()
-                Foot(account: account, backdrop: backdrop)
+                if trying {
+                    FittingRoom(account: account, fitting: $fitting, own: own, ink: backdrop.ink, ring: backdrop.ring) { room(false) }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    Foot(account: account, backdrop: backdrop)
+                        .transition(.opacity)
+                }
             }
             .padding(20)
             .animation(.snappy(duration: 0.35), value: account.player)
             .animation(.snappy(duration: 0.25), value: account.notice)
+            .animation(.snappy(duration: 0.35), value: trying)
         }
         .onChange(of: backdrop.bright, initial: true) { _, now in bright = now }
         .task { await account.refresh(); await News.shared.renew(for: account) }
@@ -72,7 +104,24 @@ struct MyChromeTab: View {
         .onAppear { stage.asleep = false }
         .onDisappear { stage.asleep = true }
         .onChange(of: scene) { _, now in if now == .active { Task { await account.refresh(); await News.shared.renew(for: account) } } }
-        .onChange(of: account.player?.chrome?.look, initial: true) { _, look in stage.wear(look) }
+        .onChange(of: fitting.dress(own), initial: true) { _, look in stage.wear(look) }
+        #if DEBUG
+        // Development: `-fit cap` at launch opens the fitting room with something on.
+        .onChange(of: stage.ready) {
+            guard let model = UserDefaults.standard.string(forKey: "fit") else { return }
+            room(true)
+            // `-fit all`: one after the other.
+            if model == "all" {
+                Task {
+                    for one in Accessory.all {
+                        fitting.picks = [one.slot: .wears(model: one.model, tint: one.colors.last?.tint ?? "#ffffff")]
+                        try? await Task.sleep(for: .seconds(1.3))
+                    }
+                }
+            }
+            if let one = Accessory.named(model), let hue = one.colors.last { fitting.picks[one.slot] = .wears(model: model, tint: hue.tint) }
+        }
+        #endif
         .onChange(of: stage.dressed) { stage.figure?.calmBody = reduceMotion }
         .sensoryFeedback(.impact(flexibility: .soft), trigger: stage.pokes)
         .onAppear { stage.figure?.calmBody = reduceMotion }
@@ -137,25 +186,27 @@ private struct Foot: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(account.signingIn)
-            } else if let player = account.player, player.chromes.count > 1 {
-                Shelf(account: account, player: player, ink: backdrop.ink, ring: backdrop.bright ? backdrop.ink : green)
+            } else if (account.player?.chromes.count ?? 0) > 1 {
+                ChromeShelf(account: account, ink: backdrop.ink, ring: backdrop.ring, inset: 20).padding(.horizontal, -20)
             }
         }
         .frame(maxWidth: .infinity)
     }
 }
 
-private struct Shelf: View {
+/// The Chromes the player holds; touching one shows it, here and in the game.
+struct ChromeShelf: View {
     @ObservedObject var account: HubAccount
-    let player: Player
     let ink: Color, ring: Color
+    /// The empty space at both ends.
+    let inset: CGFloat
 
     var body: some View {
-        let worn = account.choosing ?? player.chrome?.id
+        let worn = account.choosing ?? account.player?.chrome?.id
         ScrollViewReader { shelf in
             ScrollView(.horizontal) {
                 HStack(spacing: 10) {
-                    ForEach(player.chromes) { held in
+                    ForEach(account.player?.chromes ?? []) { held in
                         Button { account.choose(held.id) } label: {
                             AsyncImage(url: held.art) { $0.resizable().scaledToFill() } placeholder: { ink.opacity(0.08) }
                                 .frame(width: 60, height: 60)
@@ -169,10 +220,9 @@ private struct Shelf: View {
                         .accessibilityAddTraits(held.id == worn ? .isSelected : [])
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, inset)
             }
             .scrollIndicators(.hidden)
-            .padding(.horizontal, -20)
             .disabled(account.choosing != nil)
             .sensoryFeedback(.selection, trigger: account.choosing) { _, now in now != nil }
             .onAppear { if let worn { shelf.scrollTo(worn, anchor: .center) } }
@@ -197,6 +247,8 @@ private struct Backdrop: Equatable {
     }
 
     var ink: Color { bright ? Color(red: 0.05, green: 0.06, blue: 0.09) : .white }
+    /// Round what is chosen.
+    var ring: Color { bright ? ink : green }
     var accent: Color { corners.isEmpty ? green : ink.opacity(0.7) }
 
     @ViewBuilder var view: some View {
@@ -235,14 +287,25 @@ final class ChromeStage: ObservableObject, StageSet {
 
     func wear(_ look: Look?) {
         // Coming back to the tab asks again for what is already on.
-        guard staged == nil, look != wanted else { return }
+        guard look != wanted else { return }
+        // The same Chrome with something else on needs no turn: the player is looking at its head.
+        func body(_ look: Look?) -> [String] { look.map { $0.bare == true ? [] : [$0.skin, $0.outfit, $0.accent] } ?? [] }
+        let turn = body(look) != body(wanted)
         wanted = look
         guard let figure, ready else { return }
         Task {
-            await figure.wear(look, turn: true)
+            await figure.wear(look, turn: turn, pop: true)
             dressed += 1
         }
     }
+    /// Face to face, higher up: the fitting room is under the Chrome.
+    var fitting = false {
+        didSet {
+            guard fitting != oldValue else { return }
+            if fitting { (nearBefore, nearGoal) = (nearGoal, 0.55) } else { nearGoal = nearBefore }
+        }
+    }
+    private var nearBefore: Float = 0, raised: Float = 0
     var aspect: Float = 0.46
 
     let camera = PerspectiveCamera()
@@ -353,6 +416,7 @@ final class ChromeStage: ObservableObject, StageSet {
         }
         near += (nearGoal - near) * (1 - exp(-7 * dt))
         tilt += (tiltGoal - tilt) * (1 - exp(-6 * dt))
+        raised += ((fitting ? 1 : 0) - raised) * (1 - exp(-7 * dt))
         figure.step(dt)
         frame(figure.height)
         guard measuring else { return }
@@ -370,7 +434,7 @@ final class ChromeStage: ObservableObject, StageSet {
         let half = tan(Self.fov * .pi / 360)
         let whole = max(height * 1.75, 1.08 / aspect), close = max(0.62, 0.56 / aspect)
         let tall = whole + (close - whole) * near
-        let middle = height * (0.513 + (0.80 - 0.513) * near)
+        let middle = height * (0.513 + (0.80 - 0.513) * near) - raised * tall * 0.035
         let away = tall / 2 / half
         let from = SIMD3<Float>(0, middle + sin(tilt) * away, cos(tilt) * away)
         camera.look(at: [0, middle, 0], from: from, relativeTo: nil)
