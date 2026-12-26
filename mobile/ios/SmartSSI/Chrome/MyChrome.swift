@@ -7,6 +7,7 @@ private let green = Color(red: 0, green: 1, blue: 0.255)
 /// The Chrome, alive and full screen: drag to turn it, pinch to come closer, touch it to get a reaction.
 struct MyChromeTab: View {
     @Binding var bright: Bool
+    let front: Bool
     @StateObject private var stage = ChromeStage()
     @ObservedObject var account: HubAccount
     @Environment(\.scenePhase) private var scene
@@ -17,14 +18,7 @@ struct MyChromeTab: View {
         ZStack(alignment: .topLeading) {
             backdrop.view
             GeometryReader { box in
-                RealityView { content in
-                    content.camera = .virtual
-                    content.renderingEffects.antialiasing = .multisample4X
-                    content.renderingEffects.motionBlur = .disabled
-                    content.renderingEffects.cameraGrain = .disabled
-                    content.renderingEffects.depthOfField = .disabled
-                    await stage.build(in: content)
-                }
+                StageView(stage: stage, front: front)
                 .opacity(stage.ready ? 1 : 0)
                 .animation(.easeOut(duration: 0.5), value: stage.ready)
                 .gesture(stage.drag(in: box.size))
@@ -220,7 +214,9 @@ private struct Backdrop: Equatable {
 }
 
 @MainActor
-final class ChromeStage: ObservableObject {
+final class ChromeStage: ObservableObject, StageSet {
+    let set = Entity()
+    var loading: Task<Void, Never>?
     @Published private(set) var ready = false
     @Published private(set) var failed = false
     @Published private(set) var pokes = 0
@@ -249,8 +245,7 @@ final class ChromeStage: ObservableObject {
     }
     var aspect: Float = 0.46
 
-    private let camera = PerspectiveCamera()
-    private var updates: EventSubscription?
+    let camera = PerspectiveCamera()
     private static let fov: Float = 24
 
     private var spinSpeed: Float = 0
@@ -265,20 +260,17 @@ final class ChromeStage: ObservableObject {
     private var tilt: Float = 0, tiltGoal: Float = 0
     private var frames = 0, counted: Float = 0
 
-    func build(in content: RealityViewCameraContent) async {
-        guard figure == nil else { return }
+    func build() async {
         let started = Date()
         do {
             async let warm: Void = Wardrobe.warm()
             let chrome = try await ChromeFigure()
             await warm
-            var content = content
-            content.add(chrome.root)
-            try await light(chrome, in: &content)
+            set.addChild(chrome.root)
+            try await light(chrome)
             camera.camera.fieldOfViewInDegrees = Self.fov
             camera.camera.fieldOfViewOrientation = .vertical
             camera.camera.near = 0.05
-            content.add(camera)
             figure = chrome
             #if DEBUG
             // Development: `-near 1 -spin 0.6` at launch frames a shot.
@@ -298,9 +290,6 @@ final class ChromeStage: ObservableObject {
             #endif
             await chrome.wear(wanted, turn: false)
             step(0.016)
-            updates = content.subscribe(to: SceneEvents.Update.self) { [weak self] event in
-                self?.step(Float(event.deltaTime))
-            }
             chrome.greet()
             #if DEBUG
             // `-wear wink` holds an expression.
@@ -323,13 +312,13 @@ final class ChromeStage: ObservableObject {
 
     /// The Hub's portrait studio (lib/world/portrait.ts): a key from the front left, and the brand's green and a
     /// cool blue from behind.
-    private func light(_ chrome: ChromeFigure, in content: inout RealityViewCameraContent) async throws {
+    private func light(_ chrome: ChromeFigure) async throws {
         func lamp(_ color: UIColor, _ lux: Float, _ from: SIMD3<Float>) {
             let lamp = DirectionalLight()
             lamp.light.color = color
             lamp.light.intensity = lux
             lamp.look(at: [0, 0.9, 0], from: from + [0, 0.9, 0], relativeTo: nil)
-            content.add(lamp)
+            set.addChild(lamp)
         }
         lamp(.white, 2600, [2.2, 2.4, 3])
         lamp(UIColor(red: 0.30, green: 1, blue: 0.49, alpha: 1), 4200, [-3, 1.2, -2.2])
@@ -338,7 +327,7 @@ final class ChromeStage: ObservableObject {
         let sky = Entity()
         let map = try await EnvironmentResource(equirectangular: Studio.sky(), withName: "studio")
         sky.components.set(ImageBasedLightComponent(source: .single(map), intensityExponent: 0.4))
-        content.add(sky)
+        set.addChild(sky)
         receive(chrome.root, sky)
         chrome.onNewPart = { [weak self] part in self?.receive(part, sky) }
 
@@ -348,7 +337,7 @@ final class ChromeStage: ObservableObject {
         pool.blending = .transparent(opacity: 1.0)
         let floor = ModelEntity(mesh: .generatePlane(width: 1.5, depth: 1.1), materials: [pool])
         floor.position = [0, 0.001, 0.02]
-        content.add(floor)
+        set.addChild(floor)
     }
 
     private func receive(_ entity: Entity, _ sky: Entity) {
@@ -356,7 +345,7 @@ final class ChromeStage: ObservableObject {
         for child in entity.children { receive(child, sky) }
     }
 
-    private func step(_ dt: Float) {
+    func step(_ dt: Float) {
         guard let figure, !asleep else { return }
         if !dragging {
             figure.spin += spinSpeed * dt

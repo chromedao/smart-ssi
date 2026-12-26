@@ -6,7 +6,9 @@ import simd
 /// The Ring in polished chrome with its black clips (Ring/Ring.usdz, built by mobile/scripts/build-ring-usdz.mjs).
 /// Awake, the groove round its waist is lit and the code engraved inside runs.
 @MainActor
-final class RingStage: ObservableObject {
+final class RingStage: ObservableObject, StageSet {
+    let set = Entity()
+    var loading: Task<Void, Never>?
     @Published private(set) var ready = false
     @Published private(set) var failed = false
     var asleep = false
@@ -24,8 +26,7 @@ final class RingStage: ObservableObject {
     /// How close the camera is to the code inside, 0 to 1.
     private var peek: Float = 0
     private let inner = PointLight()
-    private let camera = PerspectiveCamera()
-    private var updates: EventSubscription?
+    let camera = PerspectiveCamera()
     private var seconds: Float = 0
     private var spin: Float = 0, speed: Float = 0, tilt: Float = 0
     private var dragging = false, dragged: CGSize = .zero
@@ -55,8 +56,7 @@ final class RingStage: ObservableObject {
         player?.play()
     }
 
-    func build(in content: RealityViewCameraContent) async {
-        guard lit == nil else { return }
+    func build() async {
         do {
             let model = try await Entity(named: "Ring", in: .main)
             func part(_ name: String) throws -> ModelEntity {
@@ -88,21 +88,18 @@ final class RingStage: ObservableObject {
             code = try RingCode()
             lit = (try paint("Light", UnlitMaterial(color: .black)), try paint("Code", UnlitMaterial(color: .black)))
 
-            let content = content
             ring.addChild(model)
             inner.light.color = UIColor(red: 0.1, green: 1, blue: 0.4, alpha: 1)
             inner.light.attenuationRadius = 3
             ring.addChild(inner)
-            content.add(ring)
+            set.addChild(ring)
             let sky = Entity()
             sky.components.set(ImageBasedLightComponent(source: .single(try await EnvironmentResource(equirectangular: Self.studio(), withName: "ring-studio")), intensityExponent: 0.6))
-            content.add(sky)
+            set.addChild(sky)
             receive(ring, sky)
             camera.camera.fieldOfViewInDegrees = 22
             camera.camera.fieldOfViewOrientation = .vertical
-            content.add(camera)
             step(0.016)
-            updates = content.subscribe(to: SceneEvents.Update.self) { [weak self] event in self?.step(Float(event.deltaTime)) }
             ready = true
         } catch {
             failed = true
@@ -117,7 +114,7 @@ final class RingStage: ObservableObject {
         for child in entity.children { receive(child, sky) }
     }
 
-    private func step(_ dt: Float) {
+    func step(_ dt: Float) {
         guard !asleep else { return }
         seconds += dt
         if !dragging {

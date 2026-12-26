@@ -25,7 +25,7 @@ struct SettingsSheet: View {
                 if account.signedIn {
                     Section {
                         Button { leaving = true } label: {
-                            Row(icon: "rectangle.portrait.and.arrow.right", label: "Sign out", line: "Your badges stay on this phone")
+                            Row(icon: "rectangle.portrait.and.arrow.right", label: "Sign out", line: "Your skills stay on this phone")
                         }
                         .confirmationDialog("Sign out of the Hub on this iPhone?", isPresented: $leaving, titleVisibility: .visible) {
                             Button("Sign out", role: .destructive) { dismiss(); account.signOut() }
@@ -125,12 +125,12 @@ private struct DeleteAccount: View {
         }
         Section {
             Text("The Chromes in your wallet")
-            Text("The badges on this phone")
+            Text("The skills on this phone")
             Text("Bids, purchases and votes made with a wallet")
         } header: {
             Text("Not deleted")
         } footer: {
-            Text("You remove a badge from the Badges tab.")
+            Text("You remove a skill from My Skills.")
         }
         if facts?.walletKey == true {
             Section {

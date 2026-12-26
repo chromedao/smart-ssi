@@ -22,6 +22,8 @@ struct Look: Codable, Equatable {
 struct Player: Codable, Equatable {
     struct Shown: Codable, Equatable { var id: Int; var look: Look }
     struct Held: Codable, Equatable, Identifiable { var id: Int; var name: String; var art: URL }
+    /// Something the game taught them, and the day; no day for one learnt before the Hub kept them.
+    struct Learnt: Codable, Equatable { var id: String; var at: String? }
     var name: String
     /// The Chrome they show; nil when they hold none.
     var chrome: Shown?
@@ -30,6 +32,8 @@ struct Player: Codable, Equatable {
     var news: Bool?
     /// Whether the Hub knows real Rings.
     var ring: Bool?
+    /// What the game taught them. Absent from a Hub that does not say.
+    var skills: [Learnt]?
 }
 
 /// The player's Hub account in the app. Signing in happens on the Hub's own page, in the system's sign-in window;
