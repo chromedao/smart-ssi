@@ -31,10 +31,15 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Smart-SSI connects to a development notary and issuer on your local network.
+    entitlements:
+      path: SmartSSI/SmartSSI.entitlements
+      properties:
+        # Xcode turns it into production when the app is exported for TestFlight and the App Store.
+        aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.chromedao.smartssi
-        MARKETING_VERSION: 0.2.0
+        MARKETING_VERSION: 0.3.0
         CURRENT_PROJECT_VERSION: 1
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
