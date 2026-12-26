@@ -62,14 +62,14 @@ function rim(m, { mid, wide, deep, power, around, across, from = 0, sweep = Math
   }
 }
 
-/** A flat round plate that looks at the viewer; `span` is how many times its picture goes across, [u, v]. */
-function plate(name, radius, z, span = [1, 1]) {
+/** A flat round plate that looks at the viewer. */
+function plate(name, radius, z) {
   const m = mesh(name), around = 96;
   for (let i = -1; i < around; i += 1) {
     const a = (i / around) * Math.PI * 2, x = i < 0 ? 0 : Math.cos(a), y = i < 0 ? 0 : Math.sin(a);
     m.points.push([x * radius, y * radius, z]);
     m.normals.push([0, 0, 1]);
-    m.uvs.push([(x / 2 + 0.5) * span[0], (y / 2 + 0.5) * span[1]]);
+    m.uvs.push([x / 2 + 0.5, y / 2 + 0.5]);
   }
   for (let i = 0; i < around; i += 1) m.index.push(0, i + 1, ((i + 1) % around) + 1);
   return m;
@@ -82,8 +82,7 @@ rim(line, { mid: 0.757, wide: 0.0085, deep: 0.0085, power: 2, around: 128, acros
 line.points.forEach((p) => { p[2] += 0.05; });
 rim(dish, { mid: 0.4, wide: 0.4, deep: 0.022, power: 14, around: 96, across: 16 });
 dish.points.forEach((p) => { p[2] -= 0.07; });
-// The code is the Ring's own sheet (Chrome/RingCode.swift), ten glyphs by fourteen: fourteen across, fourteen down.
-const parts = [body, clips, line, dish, plate('Glow', 0.765, -0.0465), plate('Code', 0.76, -0.044, [1.4, 1])];
+const parts = [body, clips, line, dish, plate('Scene', 0.76, -0.044)];
 
 // ---- the symbols: strokes and shapes in a box from -0.5 to 0.5
 const shape = (draw) => { const s = new THREE.Shape(); draw(s); return s; };
@@ -162,7 +161,7 @@ const symbols = {
 
 /** A symbol cut in thick metal, its edges rounded. */
 function cut(name, shapes, size, depth, turn) {
-  const g = new THREE.ExtrudeGeometry(shapes, { depth: depth / size, bevelEnabled: true, bevelThickness: 0.035 / size, bevelSize: 0.02 / size, bevelOffset: -0.012 / size, bevelSegments: 4, curveSegments: 20 });
+  const g = new THREE.ExtrudeGeometry(shapes, { depth: depth / size, bevelEnabled: true, bevelThickness: 0.035 / size, bevelSize: 0.02 / size, bevelOffset: -0.012 / size, bevelSegments: 4, curveSegments: 40 });
   g.scale(size, size, size);
   turn(g);
   g.deleteAttribute('uv');

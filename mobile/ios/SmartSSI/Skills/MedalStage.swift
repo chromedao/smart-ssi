@@ -4,8 +4,8 @@ import SwiftUI
 import simd
 
 /// The medals of My Skills (Skills/Medals.usdz, built by mobile/scripts/build-medals-usdz.mjs), all on one stage laid
-/// under the page: each stands where its slot is, and comes forward when it is opened. Earned, a medal is chrome with
-/// the Ring's code running behind its symbol; until then it is dark metal.
+/// under the page: each stands where its slot is, and comes forward when it is opened. Earned, a medal has the colours of
+/// the Hub's guide on its rim and a scene of its own behind its symbol (MedalPaint); until then it is dark metal.
 @MainActor
 final class MedalStage: ObservableObject, StageSet {
     let set = Entity()
@@ -30,14 +30,20 @@ final class MedalStage: ObservableObject, StageSet {
     var screen: CGFloat = 852
 
     private struct Medal {
-        let body: Entity
-        var rim: ModelEntity, symbol: ModelEntity, line: ModelEntity, glow: ModelEntity, code: ModelEntity
+        let body: Entity, name: String
+        var rim: ModelEntity, symbol: ModelEntity, line: ModelEntity, scene: ModelEntity
+        /// Its pictures on the wall, made when it is first lit, and those it wears now.
+        var small: MedalPaint.Pictures?, worn: MedalPaint.Pictures?
         var slot = CGRect.zero
         /// How lit it is: 0 never earned, 1 earned.
         var level: Float = 0, goal: Float = 0, painted: Float = -1
         /// Seconds since it was earned; negative when nothing happens.
         var flash: Float = -1
         var spin: Float = 0, speed: Float = 0, tilt: Float = 0
+        /// Its pictures have just been put on: they are painted at once.
+        var fresh = false
+        /// How it was turned and lit when it was last painted: with less motion asked for, nothing else repaints it.
+        var seen: (turn: simd_quatf, level: Float)?
         let sway: Float
     }
     private var medals: [String: Medal] = [:]
@@ -48,7 +54,10 @@ final class MedalStage: ObservableObject, StageSet {
     private var way: Float = 0, wayGoal: Float = 0
     private var shown = CGRect.zero
     let camera = PerspectiveCamera()
-    private var code: RingCode?
+    private var code: RingCode?, paints: MedalPaint?
+    /// Finer pictures, for the one that is open.
+    private var large: MedalPaint.Pictures?
+    private var turn = 0, time: Float = 0
     private var seconds: Float = 0, lean: Float = 0, last: CGFloat?
     private var dragging = false, dragged: CGSize = .zero
     private var player: AVAudioPlayer?
@@ -63,7 +72,13 @@ final class MedalStage: ObservableObject, StageSet {
         medals[id]?.slot = slot
     }
 
-    func light(_ id: String, _ on: Bool) {
+    func light(_ id: String, _ earned: Bool) {
+        #if DEBUG
+        // Development: `-lightAll YES` at launch lights every medal.
+        let on = earned || UserDefaults.standard.bool(forKey: "lightAll")
+        #else
+        let on = earned
+        #endif
         goals[id] = on ? 1 : 0
         medals[id]?.goal = on ? 1 : 0
     }
@@ -137,19 +152,19 @@ final class MedalStage: ObservableObject, StageSet {
             }
             let code = try RingCode()
             self.code = code
-            glowPicture = try await TextureResource(image: Self.halo(), options: .init(semantic: .color))
             let rim = try mesh("Rim"), clips = try mesh("Clips"), dish = try mesh("Dish"), back = try mesh("Back")
-            let line = try mesh("Line"), glow = try mesh("Glow"), run = try mesh("Code")
+            let line = try mesh("Line"), pane = try mesh("Scene")
+            let paints = try await MedalPaint(rim: rim)
+            (self.paints, large) = (paints, try paints.pictures(1024))
             let black = metal(0.012, 0.42, 0), clip = metal(0.03, 0.34, 0), satin = metal(0.42, 0.36, 1), none = UnlitMaterial(color: .black)
 
             let sky = Entity()
             sky.components.set(ImageBasedLightComponent(source: .single(try await EnvironmentResource(equirectangular: Self.studio(), withName: "medal-studio")), intensityExponent: 1.5))
             set.addChild(sky)
             for (i, one) in ids.enumerated() {
-                var medal = Medal(body: Entity(), rim: ModelEntity(mesh: rim, materials: [black]), symbol: ModelEntity(mesh: try mesh("Skill_\(one.symbol)"), materials: [black]),
-                                  line: ModelEntity(mesh: line, materials: [none]), glow: ModelEntity(mesh: glow, materials: [none]),
-                                  code: ModelEntity(mesh: run, materials: [none]), sway: Float(i))
-                for part in [medal.rim, medal.symbol, medal.line, medal.glow, medal.code, ModelEntity(mesh: clips, materials: [clip]),
+                var medal = Medal(body: Entity(), name: one.symbol, rim: ModelEntity(mesh: rim, materials: [black]), symbol: ModelEntity(mesh: try mesh("Skill_\(one.symbol)"), materials: [black]),
+                                  line: ModelEntity(mesh: line, materials: [none]), scene: ModelEntity(mesh: pane, materials: [none]), sway: Float(i))
+                for part in [medal.rim, medal.symbol, medal.line, medal.scene, ModelEntity(mesh: clips, materials: [clip]),
                              ModelEntity(mesh: dish, materials: [black]), ModelEntity(mesh: back, materials: [satin])] {
                     part.components.set(ImageBasedLightReceiverComponent(imageBasedLight: sky))
                     medal.body.addChild(part)
@@ -199,7 +214,9 @@ final class MedalStage: ObservableObject, StageSet {
         lean += (push - lean) * (1 - exp(-8 * dt))
 
         let eased = way * way * (3 - 2 * way)
-        var anyLit = false
+        turn += 1
+        if !calm { time += dt }
+        var jobs: [(pictures: MedalPaint.Pictures, symbol: String, turn: simd_quatf, level: Float)] = [], code = false
         for id in Array(medals.keys) {
             guard var medal = medals[id] else { continue }
             let mine = id == open
@@ -215,18 +232,26 @@ final class MedalStage: ObservableObject, StageSet {
             medal.body.isEnabled = onScreen && gone < 0.99
             move(&medal, held: mine && dragging, dt)
             if medal.body.isEnabled {
-                anyLit = anyLit || medal.level > 0.02
                 if gone > 0.001 { medal.body.components.set(OpacityComponent(opacity: 1 - gone)) } else { medal.body.components.remove(OpacityComponent.self) }
                 medal.body.scale = SIMD3(repeating: Float(min(box.width, box.height) / 2 / Self.unit) / 1.02 * (1 - 0.12 * gone))
                 medal.body.position = [Float((box.midX - page.width / 2) / Self.unit), Float((page.height / 2 - box.midY) / Self.unit), mine ? 3 * eased : 0]
                 let sway: Float = calm || (mine && dragging) ? 0 : 1
                 medal.body.orientation = simd_quatf(angle: 0.08 + medal.tilt + lean + sin(seconds * 0.7 + medal.sway) * 0.035 * sway, axis: [1, 0, 0])
                     * simd_quatf(angle: -0.24 + medal.spin + sin(seconds * 0.5 + medal.sway * 1.7) * 0.15 * sway, axis: [0, 1, 0])
-                paint(&medal)
+                paint(&medal, open: mine)
+                // On the wall, each is painted every other frame: they move slowly.
+                let still = calm && medal.seen.map { $0.turn == medal.body.orientation && $0.level == medal.level } ?? false
+                if let worn = medal.worn, medal.fresh || !still, mine || medal.flash >= 0 || medal.fresh || (turn + Int(medal.sway)) % 2 == 0 {
+                    jobs.append((worn, medal.name, medal.body.orientation, medal.level))
+                    code = code || MedalPaint.runsCode(medal.name)
+                    (medal.fresh, medal.seen) = (false, (medal.body.orientation, medal.level))
+                }
             }
             medals[id] = medal
         }
-        code?.step(dt, speed: calm || !anyLit ? 0 : 1)
+        guard let sheet = self.code else { return }
+        sheet.step(dt, speed: calm || !code ? 0 : 1)
+        paints?.paint(jobs, time: time, code: sheet.sheet)
     }
 
     private func move(_ medal: inout Medal, held: Bool, _ dt: Float) {
@@ -250,10 +275,12 @@ final class MedalStage: ObservableObject, StageSet {
         }
     }
 
-    private var glowPicture: TextureResource?
-
-    private func paint(_ medal: inout Medal) {
-        guard abs(medal.level - medal.painted) > 0.004 else { return }
+    private func paint(_ medal: inout Medal, open: Bool) {
+        let lit = medal.level > 0.02
+        if lit, medal.small == nil { medal.small = try? paints?.pictures(512) }
+        let wear = lit ? (open ? large : medal.small) : nil
+        let changed = wear !== medal.worn
+        guard changed || abs(medal.level - medal.painted) > 0.004 else { return }
         medal.painted = medal.level
         let on = CGFloat(min(1, medal.level)), over = CGFloat(max(0, medal.level - 1))
         func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * on }
@@ -264,28 +291,35 @@ final class MedalStage: ObservableObject, StageSet {
             material.metallic = 1.0
             return material
         }
-        medal.rim.model?.materials = [metal(mix(0.36, 0.94), mix(0.34, 0.05))]
         var face = metal(mix(0.7, 1), mix(0.4, 0.1))
         // Never black, whatever it reflects.
         face.emissiveColor = .init(color: UIColor(white: 1, alpha: 1))
-        face.emissiveIntensity = Float(mix(0.03, 0.08) + over * 0.25)
+        face.emissiveIntensity = Float(mix(0.03, 0.24) + over * 0.25)
         medal.symbol.model?.materials = [face]
 
-        let lit = medal.level > 0.02
-        (medal.line.isEnabled, medal.glow.isEnabled, medal.code.isEnabled) = (lit, lit, lit)
-        guard lit, let code, let glowPicture else { return }
-        // Green first; past full strength it turns white.
-        medal.line.model?.materials = [UnlitMaterial(color: UIColor(red: min(1, over * 0.5), green: on, blue: min(1, 0.255 * on + over * 0.5), alpha: 1))]
-        var halo = UnlitMaterial()
-        halo.color = .init(tint: UIColor(white: on * (0.6 + min(0.4, over * 0.4)), alpha: 1), texture: .init(glowPicture))
-        medal.glow.model?.materials = [halo]
-        var run = UnlitMaterial()
-        run.color = .init(tint: UIColor(red: min(1, 0.05 + over * 0.4), green: 0.62 * on + min(0.38, over * 0.3), blue: min(1, 0.2 * on + over * 0.4), alpha: 1))
-        run.blending = .transparent(opacity: .init(scale: Float(on), texture: .init(code.texture, sampler: Self.around)))
-        medal.code.model?.materials = [run]
+        (medal.line.isEnabled, medal.scene.isEnabled) = (lit, lit)
+        if changed {
+            (medal.worn, medal.fresh) = (wear, true)
+            if let wear {
+                medal.rim.model?.materials = [Self.picture(wear.rim)]
+                medal.scene.model?.materials = [Self.picture(wear.scene)]
+            }
+        }
+        if !lit { medal.rim.model?.materials = [metal(0.36, 0.34)] }
+        // The skill's second colour round the scene; past full strength it turns white.
+        let edge = MedalPaint.edge(medal.name)
+        func tone(_ c: Float) -> CGFloat { min(1, CGFloat(c) * on + over * 0.5) }
+        medal.line.model?.materials = [UnlitMaterial(color: UIColor(red: tone(edge.x), green: tone(edge.y), blue: tone(edge.z), alpha: 1))]
     }
 
-    /// The sheet of code goes a little more than once across.
+    /// Shown as it was painted: the light is already in it.
+    private static func picture(_ texture: TextureResource) -> UnlitMaterial {
+        var material = UnlitMaterial(applyPostProcessToneMap: false)
+        material.color = .init(tint: .white, texture: .init(texture, sampler: around))
+        return material
+    }
+
+    /// The rim's picture goes all the way round.
     private static let around: MaterialParameters.Texture.Sampler = {
         let sampler = MTLSamplerDescriptor()
         (sampler.sAddressMode, sampler.tAddressMode) = (.repeat, .clampToEdge)
@@ -303,18 +337,6 @@ final class MedalStage: ObservableObject, StageSet {
         draw(context, space)
         guard let image = context.makeImage() else { throw Broken.noPicture }
         return image
-    }
-
-    /// The light behind the code: green in the middle, black at the rim.
-    private static func halo() throws -> CGImage {
-        try canvas(256, 256) { context, space in
-            context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
-            context.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
-            let colors = [(0.02, 0.62, 0.2), (0, 0.34, 0.1), (0, 0.06, 0.02)].map { CGColor(srgbRed: $0.0, green: $0.1, blue: $0.2, alpha: 1) }
-            if let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: [0, 0.5, 1]) {
-                context.drawRadialGradient(gradient, startCenter: CGPoint(x: 128, y: 128), startRadius: 0, endCenter: CGPoint(x: 128, y: 128), endRadius: 128, options: [])
-            }
-        }
     }
 
     /// The Ring's studio, bands of light at each height, darker here and there round the room: a medal that turns catches them.
