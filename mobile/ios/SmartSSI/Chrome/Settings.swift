@@ -121,6 +121,7 @@ private struct DeleteAccount: View {
             Text("Your name, runs, mark and equipment")
             Text("A Ring you earned in the Hub and have not received in your wallet")
             Text("Your Discord link, quest points and reviews")
+            if account.player?.ring == true { Text("The link with your real Ring. Its code makes it yours again, or someone else's") }
         }
         Section {
             Text("The Chromes in your wallet")

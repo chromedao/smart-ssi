@@ -6,15 +6,29 @@ private let card = Color.white.opacity(0.06)
 
 struct ContentView: View {
     @StateObject private var model = BadgeModel()
+    @StateObject private var account: HubAccount
+    @StateObject private var rings: Rings
     /// My Chrome stands in front of its picture's own background, often a light one.
     @State private var bright = false
+
+    init() {
+        let account = HubAccount()
+        _account = StateObject(wrappedValue: account)
+        _rings = StateObject(wrappedValue: Rings(account: account))
+    }
 
     var body: some View {
         let light = bright && model.tab == .chrome
         TabView(selection: $model.tab) {
-            MyChromeTab(bright: $bright)
+            MyChromeTab(bright: $bright, account: account)
                 .tabItem { Label("My Chrome", systemImage: "figure.stand") }
                 .tag(Tab.chrome)
+            // Shown once the Hub knows real Rings, or when one has just touched the phone.
+            if account.player?.ring == true || rings.met {
+                MyRingTab(rings: rings, account: account)
+                    .tabItem { Label("My Ring", systemImage: "circle.circle") }
+                    .tag(Tab.ring)
+            }
             BadgesTab(model: model)
                 .tabItem { Label("Badges", systemImage: "checkmark.seal") }
                 .tag(Tab.badges)
@@ -30,6 +44,17 @@ struct ContentView: View {
         .fullScreenCover(isPresented: Binding(get: { model.flow != nil }, set: { if !$0 { model.cancel() } })) {
             VerifyFlow(model: model)
         }
+        // A real Ring held to the phone: iOS opens its link here.
+        .onOpenURL(perform: open)
+        .onChange(of: account.signedIn) { Task { await rings.turn() } }
+        #if DEBUG
+        // Development: `-ring "<link>"` at launch plays a contact (scripts/make-ring.mjs in the Hub writes one).
+        .task { if let link = UserDefaults.standard.string(forKey: "ring").flatMap(URL.init(string:)) { open(link) } }
+        #endif
+    }
+
+    private func open(_ link: URL) {
+        if rings.meet(link) { model.tab = .ring }
     }
 }
 
