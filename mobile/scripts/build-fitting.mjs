@@ -1,4 +1,4 @@
-// The fitting room of My Chrome: what can be tried on (Traits/fitting.json, from the Hub's lib/head-traits.ts) and a
+// The fitting room of My Chrome: what can be tried on (Traits/fitting.json, from the Hub's lib/chrome-traits/catalog.json) and a
 // small picture of each accessory in each of its colours (Traits/Pictures/<id>-<rrggbb>.webp), rendered by a headless Chrome from the Hub's own models.
 //
 //   node build-fitting.mjs <hub checkout, with node_modules>
@@ -11,11 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const hub = process.argv[2];
 const out = join(dirname(fileURLToPath(import.meta.url)), '../ios/SmartSSI/Chrome/Traits');
-const source = readFileSync(join(hub, 'lib/head-traits.ts'), 'utf8');
-const literal = (from, to) => source.slice(source.indexOf(from) + from.length, source.indexOf(to, source.indexOf(from)));
-const traits = new Function(`return ${literal('HEAD_TRAITS: Record<string, Family> = ', ';\n')}`)();
-const under = Object.fromEntries([['HATS', 'under-hat'], ['HORNS', 'under-horns']]
-  .flatMap(([set, hair]) => new Function(`return ${literal(`const ${set} = new Set(`, ');')}`)().map((model) => [model, hair])));
+const { objects: traits } = JSON.parse(readFileSync(join(hub, 'lib/chrome-traits/catalog.json'), 'utf8'));
 
 // The metadata has slips, and the art decides: the names a player reads say what they see.
 const spelled = {
@@ -24,8 +20,8 @@ const spelled = {
 };
 /** Same cap as the Chrome Cap: every cap wears the Chrome mark. */
 const left = new Set(['Ternoa Cap']);
-const list = Object.entries(traits).map(([model, { slot, variants }]) => ({
-  model, slot: slot === 'face' ? 'face' : 'head', under: under[model],
+const list = Object.entries(traits).map(([model, { slot, hair, variants }]) => ({
+  model, slot: slot === 'face' ? 'face' : 'head', under: hair,
   colors: Object.entries(variants).filter(([name]) => !left.has(name)).map(([name, tint]) => ({ name: spelled[name] ?? name, tint })),
 }));
 // Hair first, then what is worn over it.
