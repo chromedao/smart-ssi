@@ -36,6 +36,8 @@ final class ChromeFigure {
         var shapes: [Shape] = []
         /// Lid1, Lid2 and LidShut, for an eyelid.
         var lid: (right: Bool, steps: [Int])?
+        /// ShutR and ShutL, on the head: the closed eye, smooth, over the hollow the open one sits in.
+        var sockets: [(right: Bool, index: Int)] = []
     }
 
     private final class Part {
@@ -239,6 +241,7 @@ final class ChromeFigure {
                         name = String(name.dropLast(2))
                         steps[name] = i
                     }
+                    if name == "ShutR" || name == "ShutL" { feature.sockets.append((name == "ShutR", i)) }
                     if let muscle = Muscle.allCases.first(where: { String(describing: $0) == name }) {
                         feature.shapes.append(Shape(index: i, muscle: muscle))
                     }
@@ -312,6 +315,7 @@ final class ChromeFigure {
                 pose(part, "ForearmMid" + side, forearm)
                 pose(part, "ElbowHelp" + side, simd_slerp(.identity, forearm, 0.5))
                 pose(part, "Hand" + side, turn(-0.05 * swing, 0, -s * 0.05))
+                fold(part, "White" + side, closure(right: side == "_R"))
                 pose(part, "Eye" + side, turn(0, eyes.yaw, 0))
                 // Toward the nose the white bulges: the iris comes forward with it.
                 pose(part, "Pupil" + side, turn(eyes.pitch, 0, 0), shift: [0, 0, 0.03 * max(0, -s * eyes.yaw)])
@@ -339,14 +343,30 @@ final class ChromeFigure {
         root.orientation = simd_quatf(angle: spin + whirl, axis: [0, 1, 0])
     }
 
+    /// How far an eye is closed, 0 to 1: its own wink, and the blink of both.
+    private func closure(right: Bool) -> Float {
+        let own = min(1, max(0, face[right ? .LidR : .LidL]))
+        return own + eyes.lid * (1 - own)
+    }
+
+    /// The lid lies down on the face as it closes: the eye flattens behind it, whole to Lid1, half at Lid2,
+    /// and folds away once shut (the Hub's eyeDepth and foldEye).
+    private func fold(_ part: Part, _ name: String, _ closure: Float) {
+        guard let joint = part.joints[name] else { return }
+        let depth = closure * 3 < 1 ? 1 : max(0, (3 - closure * 3) / 2)
+        // The joint's own axis that looks ahead.
+        let ahead = (joint.rest.rotation.inverse * joint.frame).act([0, 0, 1])
+        part.transforms[joint.index].scale = closure >= 0.96 ? .init(repeating: 0.001) : joint.rest.scale * (1 - (1 - max(0.001, depth)) * ahead * ahead)
+        part.transforms[joint.index].translation = joint.rest.translation + joint.frame.act([0, 0, -0.04 * (1 - depth)])
+    }
+
     private func act(_ part: Part) {
         guard var component = part.weights else { return }
         for feature in part.features {
             var data = component.weightSet[feature.set]
             var open: Float = 1
             if let lid = feature.lid {
-                let own = min(1, max(0, face[lid.right ? .LidR : .LidL]))
-                let closure = own + eyes.lid * (1 - own)
+                let closure = closure(right: lid.right)
                 open = 1 - closure
                 // Straight lines between three steps follow the eyeball instead of cutting through it.
                 let at = closure * 3
@@ -354,6 +374,7 @@ final class ChromeFigure {
                 data.weights[lid.steps[1]] = at < 1 ? 0 : at < 2 ? at - 1 : 3 - at
                 data.weights[lid.steps[2]] = at < 2 ? 0 : at - 2
             }
+            for socket in feature.sockets { data.weights[socket.index] = max(0, closure(right: socket.right) * 3 - 2) }
             for shape in feature.shapes { data.weights[shape.index] = face.weight(shape.muscle) * open }
             component.weightSet.set(data)
         }

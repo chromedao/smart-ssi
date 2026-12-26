@@ -1,6 +1,6 @@
 {
  "afro": {
-  "Tint_Hair": {
+  "Tint_Curls": {
    "alpha": 1,
    "color": [
     1,
@@ -14,8 +14,7 @@
    ],
    "metal": 0,
    "power": 1,
-   "rough": 0.41999998688697815,
-   "shaded": true
+   "rough": 0.8500000238418579
   }
  },
  "beanie": {
@@ -151,7 +150,7 @@
   }
  },
  "bun": {
-  "Tint_Hair": {
+  "Tint_Strands": {
    "alpha": 1,
    "color": [
     1,
@@ -165,8 +164,7 @@
    ],
    "metal": 0,
    "power": 1,
-   "rough": 0.41999998688697815,
-   "shaded": true
+   "rough": 0.550000011920929
   }
  },
  "cap": {
