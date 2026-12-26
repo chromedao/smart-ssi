@@ -1,6 +1,8 @@
-"""The Hub's head accessories (public/hub/traits/*.glb) -> Traits/<id>.usdz and Traits/materials.json.
+"""The Chromes' head accessories (chromedao/chrome-avatar, traits/*.glb) -> Traits/<id>.usdz and Traits/materials.json.
 
-blender -b --factory-startup -P build-traits-usdz.py -- <traits dir> <out dir>
+blender -b --factory-startup -P build-traits-usdz.py -- <traits dir> <out dir> [id ...]
+
+Run by sync-chrome.mjs, for the ones that changed.
 
 The shapes stay in the avatar's rest space. The app paints them itself (Wardrobe.swift) from
 materials.json, the numbers of the GLB as they are; the files only bring the textures. The shade
@@ -16,8 +18,11 @@ import sys
 import bpy
 from mathutils import Matrix
 
-source, out = sys.argv[sys.argv.index("--") + 1:]
+source, out, *only = sys.argv[sys.argv.index("--") + 1:]
 os.makedirs(out, exist_ok=True)
+# Worn without its relief picture: baked on thousands of crumbs, RealityKit draws it as facets where the web
+# does not. The curls are round enough by their shape alone.
+SMOOTH = {"afro"}
 plain = lambda name: re.sub(r"[^A-Za-z0-9]+", "_", name)
 
 
@@ -33,9 +38,13 @@ def save_picture(image, path):
     copy.save(filepath=path, quality=93)
 
 
-book = {}
-for path in sorted(glob.glob(os.path.join(source, "*.glb"))):
-    trait = os.path.basename(path)[:-4]
+every = {os.path.basename(path)[:-4]: path for path in glob.glob(os.path.join(source, "*.glb"))}
+known = os.path.join(out, "materials.json")
+book = json.load(open(known)) if only and os.path.exists(known) else {}
+book = {trait: paints for trait, paints in book.items() if trait in every}
+for trait, path in sorted(every.items()):
+    if only and trait not in only:
+        continue
     paints = {}
     for m in gltf(path)["materials"]:
         pbr = m["pbrMetallicRoughness"]
@@ -90,6 +99,11 @@ for path in sorted(glob.glob(os.path.join(source, "*.glb"))):
         bpy.ops.mesh.separate(type="MATERIAL")
     for obj in bpy.data.objects:
         obj.name = obj.data.name = obj.data.materials[obj.data.polygons[0].material_index].name
+    if trait in SMOOTH:
+        for material in bpy.data.materials:
+            for node in list(material.node_tree.nodes if material.node_tree else []):
+                if node.type == "NORMAL_MAP":
+                    material.node_tree.nodes.remove(node)
     # RealityKit does not read the Hub's WebP; none of these pictures is see-through.
     for image in bpy.data.images:
         if image.size[0] and image.users:
@@ -108,4 +122,4 @@ for path in sorted(glob.glob(os.path.join(source, "*.glb"))):
         convert_orientation=True, export_global_forward_selection="NEGATIVE_Z", export_global_up_selection="Y",
         root_prim_path="/Trait", triangulate_meshes=True)
     print("TRAIT", trait, [len(o.data.polygons) for o in bpy.data.objects], os.path.getsize(os.path.join(out, trait + ".usdz")) // 1024, "KB")
-json.dump(book, open(os.path.join(out, "materials.json"), "w"), indent=1, sort_keys=True)
+json.dump(book, open(known, "w"), indent=1, sort_keys=True)
