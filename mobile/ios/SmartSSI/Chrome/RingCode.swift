@@ -8,12 +8,14 @@ import UIKit
 final class RingCode {
     private static let columns = ["QI XEHCXFZF OV", "171596 950602 ", "932 2962417 65", "698 88642480 7", "XEROMAVDDY KHU",
                                   "QBPOPETBCPY IW", "312850330 2 41", "876919999914 3", "TEARHZVEKXIC P", " 2585 454234 9"].map { Array($0.utf8) }
-    private static let rows = 14, px = 64, sheet = 6, blank = 36
+    private static let rows = 14, px = 64, across = 6, blank = 36
 
     private struct Place { let column: Int, row: Int, glyph: Int, pace: Float, start: Float }
 
     let texture: TextureResource
     private let picture: LowLevelTexture
+    /// What is on it now, for whoever paints with it.
+    var sheet: MTLTexture { picture.read() }
     private let glyphs: MTLTexture
     private let queue: MTLCommandQueue
     private let places: [Place]
@@ -61,7 +63,7 @@ final class RingCode {
         let size = MTLSize(width: Self.px, height: Self.px, depth: 1)
         for (place, glyph) in zip(places, now) {
             blit.copy(from: glyphs, sourceSlice: 0, sourceLevel: 0,
-                      sourceOrigin: .init(x: glyph % Self.sheet * Self.px, y: glyph / Self.sheet * Self.px, z: 0), sourceSize: size,
+                      sourceOrigin: .init(x: glyph % Self.across * Self.px, y: glyph / Self.across * Self.px, z: 0), sourceSize: size,
                       to: target, destinationSlice: 0, destinationLevel: 0, destinationOrigin: .init(x: place.column * Self.px, y: place.row * Self.px, z: 0))
         }
         blit.generateMipmaps(for: target)
@@ -72,7 +74,7 @@ final class RingCode {
 
     /// The glyphs on one sheet, 26 letters then 10 digits, six by six, and an empty row under them.
     private static func draw(_ device: MTLDevice) -> MTLTexture? {
-        let width = sheet * px, height = (sheet + 1) * px
+        let width = across * px, height = (across + 1) * px
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = false
@@ -83,7 +85,7 @@ final class RingCode {
                 let wide = text.size().width
                 // Wide and low once on the wall, as on the Ring's film.
                 context.cgContext.saveGState()
-                context.cgContext.translateBy(x: (CGFloat(i % sheet) + 0.5) * CGFloat(px), y: (CGFloat(i / sheet) + 0.5) * CGFloat(px))
+                context.cgContext.translateBy(x: (CGFloat(i % across) + 0.5) * CGFloat(px), y: (CGFloat(i / across) + 0.5) * CGFloat(px))
                 context.cgContext.scaleBy(x: 1.35, y: 1.12)
                 text.draw(at: .init(x: -wide / 2, y: font.capHeight / 2 - font.ascender))
                 context.cgContext.restoreGState()

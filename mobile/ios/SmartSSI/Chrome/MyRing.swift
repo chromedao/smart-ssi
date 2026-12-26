@@ -7,6 +7,7 @@ private let green = Color(red: 0, green: 1, blue: 0.255)
 struct MyRingTab: View {
     @ObservedObject var rings: Rings
     @ObservedObject var account: HubAccount
+    let front: Bool
     @StateObject private var stage = RingStage()
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -18,14 +19,7 @@ struct MyRingTab: View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
             GeometryReader { box in
-                RealityView { content in
-                    content.camera = .virtual
-                    content.renderingEffects.antialiasing = .multisample4X
-                    content.renderingEffects.motionBlur = .disabled
-                    content.renderingEffects.cameraGrain = .disabled
-                    content.renderingEffects.depthOfField = .disabled
-                    await stage.build(in: content)
-                }
+                StageView(stage: stage, front: front)
                 .opacity(stage.ready ? (ring?.blocked == true ? 0.45 : 1) : 0)
                 .animation(.easeOut(duration: 0.5), value: stage.ready)
                 .animation(.easeInOut(duration: 0.4), value: ring?.blocked)

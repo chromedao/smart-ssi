@@ -2,55 +2,68 @@ import SwiftUI
 
 private let green = Color(red: 0, green: 1, blue: 0.255)
 
-/// The player's account, what may ring the phone, and what is kept about them.
-struct SettingsSheet: View {
-    @ObservedObject var account: HubAccount
-    @ObservedObject private var news = News.shared
-    @Environment(\.dismiss) private var dismiss
-    @State private var leaving = false
+/// What the rows of the Me tab open.
+enum MePage: String, Identifiable { case news, privacy, key, phone, delete; var id: String { rawValue } }
 
-    private enum Page: Hashable { case delete }
-    static let privacy = URL(string: "https://play.chromes.io/privacy")!
+struct MeSheet: View {
+    let page: MePage
+    @ObservedObject var account: HubAccount
+    let did: String
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            Form {
-                if account.signedIn, account.player?.news == true { notifications }
-                Section("Privacy") {
-                    Link(destination: Self.privacy) {
-                        Row(icon: "hand.raised", label: "Your privacy", line: "What is kept, why and for how long")
-                    }
-                    .accessibilityHint("Opens in Safari")
-                }
-                if account.signedIn {
-                    Section {
-                        Button { leaving = true } label: {
-                            Row(icon: "rectangle.portrait.and.arrow.right", label: "Sign out", line: "Your badges stay on this phone")
-                        }
-                        .confirmationDialog("Sign out of the Hub on this iPhone?", isPresented: $leaving, titleVisibility: .visible) {
-                            Button("Sign out", role: .destructive) { dismiss(); account.signOut() }
-                        }
-                        NavigationLink(value: Page.delete) {
-                            Row(icon: "trash", label: "Delete my account", tint: .red)
-                        }
-                    } header: {
-                        Text(account.player.map { "Signed in as \($0.name)" } ?? "Account").textCase(nil)
-                    }
+            switch page {
+            case .news: NewsPage(account: account).modifier(Titled(title: "Notifications", close: { dismiss() }))
+            case .privacy: words("Privacy", [
+                ("When you prove a skill", "Chrome DAO receives only the facts you agree to share on the last screen. Never the passwords, the e-mail or the private data of the account you prove."),
+                ("How it knows they are true", "Your phone proves them itself, with a notary that co-signs without seeing the content."),
+            ]) { Section { Link("Read the whole policy", destination: privacyURL) } footer: { Text("What is kept, why and for how long. Opens in Safari.") } }
+            case .key: words("Your key", [
+                ("It is only yours", "It was made on this phone when you first opened the app, and it signs your skills. It is kept in your iCloud Keychain, encrypted end to end: there is nothing to write down."),
+                ("Still a test", "Skills are recorded on Solana's test network for now. They move to the main one before the public release."),
+            ]) {
+                Section { Text(did).font(.footnote.monospaced()).textSelection(.enabled) } header: { Text("Your identity") } footer: {
+                    Text("Your skills are written for this name, made from your key. It belongs to no company, and anyone can check it on Solana.")
                 }
             }
-            // Held by the stack, not by the row: the goodbye stays when the account, and its row, are gone.
-            .navigationDestination(for: Page.self) { _ in DeleteAccount(account: account, close: { dismiss() }) }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            case .phone: words("A new iPhone?", [
+                ("With the same Apple account", "Install Chromes and open it: your key comes back by itself, and your skills with it."),
+                ("Without it", "Install Chromes and verify your account again: the skill moves to the new phone, and the old one stops working."),
+                ("Your Chromes", "Sign in as you do here. The Chromes you built stay on this phone."),
+            ]) { EmptyView() }
+            case .delete: DeleteAccount(account: account, close: { dismiss() })
+            }
         }
         .tint(green)
         .preferredColorScheme(.dark)
-        .task { await news.renew(for: account) }
     }
 
-    private var notifications: some View {
-        Section {
+    private func words(_ title: String, _ blocks: [(String, String)], @ViewBuilder more: () -> some View) -> some View {
+        Form {
+            ForEach(blocks, id: \.0) { block in Section(block.0) { Text(block.1).font(.callout) } }
+            more()
+        }
+        .modifier(Titled(title: title, close: { dismiss() }))
+    }
+}
+
+private struct Titled: ViewModifier {
+    let title: String, close: () -> Void
+
+    func body(content: Content) -> some View {
+        content.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) } }
+    }
+}
+
+private struct NewsPage: View {
+    @ObservedObject var account: HubAccount
+    @ObservedObject private var news = News.shared
+
+    var body: some View {
+        Form {
+            Section {
             ForEach(Topic.allCases) { topic in
                 Toggle(isOn: Binding(get: { news.topics.contains(topic) && !news.blocked }, set: { on in Task { await news.set(topic, on: on, for: account) } })) {
                     Text(topic.label)
@@ -63,30 +76,11 @@ struct SettingsSheet: View {
                     UIApplication.shared.open(URL(string: UIApplication.openNotificationSettingsURLString)!)
                 }
             }
-        } header: {
-            Text("Notifications")
         } footer: {
             if let trouble = news.trouble { Text(trouble).foregroundStyle(.red) } else if news.blocked { Text("They are turned off for Chromes on this iPhone.") }
         }
     }
-}
-
-private struct Row: View {
-    let icon: String
-    let label: String
-    var line: String?
-    var tint: Color = .primary
-
-    var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label).foregroundStyle(tint)
-                if let line { Text(line).font(.subheadline).foregroundStyle(Color.secondary) }
-            }
-        } icon: {
-            Image(systemName: icon).foregroundStyle(tint == .primary ? green : tint)
-        }
-        .contentShape(Rectangle())
+        .task { await news.renew(for: account) }
     }
 }
 
@@ -110,7 +104,7 @@ private struct DeleteAccount: View {
         }
         .navigationTitle(gone == nil ? "Delete my account" : "Account deleted")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(busy || gone != nil)
+        .toolbar { if gone == nil { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close).disabled(busy) } } }
         .interactiveDismissDisabled(busy)
         .task { await look() }
     }
@@ -125,12 +119,12 @@ private struct DeleteAccount: View {
         }
         Section {
             Text("The Chromes in your wallet")
-            Text("The badges on this phone")
+            Text("The skills on this phone")
             Text("Bids, purchases and votes made with a wallet")
         } header: {
             Text("Not deleted")
         } footer: {
-            Text("You remove a badge from the Badges tab.")
+            Text("You remove a skill from My Skills.")
         }
         if facts?.walletKey == true {
             Section {

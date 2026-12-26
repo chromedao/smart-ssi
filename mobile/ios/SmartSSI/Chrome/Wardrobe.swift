@@ -88,6 +88,28 @@ enum Wardrobe {
         for name in ["Skin", "Hair"] { _ = try? await graph(name) }
     }
 
+    /// The rest of the graphs, when the player starts trying things on.
+    static func open() async {
+        for name in ["Wear", "Glass"] { _ = try? await graph(name) }
+        _ = try? await Strands.shared()
+    }
+
+    /// The last few accessories read, unpainted: another colour of the same one is there at once.
+    private static var shapes: [(model: String, entity: Entity)] = []
+
+    private static func shape(_ model: String) async throws -> Entity {
+        if let at = shapes.firstIndex(where: { $0.model == model }) {
+            let known = shapes.remove(at: at)
+            shapes.append(known)
+            return known.entity.clone(recursive: true)
+        }
+        let read = try await Entity(named: model, in: .main)
+        shapes.removeAll { $0.model == model }
+        shapes.append((model, read))
+        if shapes.count > 6 { shapes.removeFirst() }
+        return read.clone(recursive: true)
+    }
+
     private static func plain(_ color: UIColor) async throws -> TextureResource {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { c in
             color.setFill()
@@ -115,7 +137,11 @@ enum Wardrobe {
             NSLog("[chrome] no accessory %@ in this version", piece.model)
             return nil
         }
-        let entity = try await Entity(named: piece.model, in: .main)
+        #if DEBUG
+        let start = Date()
+        defer { if UserDefaults.standard.string(forKey: "fit") != nil { NSLog("[chrome] %@ in %.0f ms", piece.model, -start.timeIntervalSinceNow * 1000) } }
+        #endif
+        let entity = try await shape(piece.model)
         try await paint(entity, piece, paints)
         return entity
     }

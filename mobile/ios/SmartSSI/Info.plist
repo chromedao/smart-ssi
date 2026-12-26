@@ -32,9 +32,11 @@
 		<true/>
 	</dict>
 	<key>NSAppleMusicUsageDescription</key>
-	<string>Smart-SSI reads the genres of a 100-song sample of your library, and how many songs it holds, to make your listener badge. It does not read song titles, artists or albums.</string>
+	<string>Smart-SSI reads the genres of a 100-song sample of your library, and how many songs it holds, to make your listener skill. It does not read song titles, artists or albums.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Smart-SSI connects to a development notary and issuer on your local network.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Chromes saves the video of your card to your photos when you ask for it.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

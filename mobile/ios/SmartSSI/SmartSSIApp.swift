@@ -77,7 +77,7 @@ enum Flow {
     case failed(String, String)
 }
 
-enum Tab: Hashable { case chrome, ring, badges, sources, me }
+enum Tab: Hashable { case chrome, ring, skills, me }
 
 /// The rule the issuer applies (prover `interpret`, DEVELOPER_RULE), shown to users in plain words.
 let activeRule = "100+ contributions in the last 12 months, or contributions to 3+ projects, on an account older than a year"
@@ -87,9 +87,12 @@ final class BadgeModel: ObservableObject {
     /// The wallet's badges on Solana, one per family; `loaded` turns true after the first read.
     @Published var badges: [Badge] = []
     @Published var loaded = false
+    /// The last read did not get through.
+    @Published var unreachable = false
     @Published var removing = false
-    /// The family of the badge the last verification produced, for the Done screen.
+    /// The family of the badge the last verification produced, and how many there were: its medal lights up.
     @Published var justIssued: String?
+    @Published var issued = 0
     /// The verification in progress, shown full screen; nil when none.
     @Published var flow: Flow?
     @Published var tab = Tab.chrome
@@ -122,18 +125,28 @@ final class BadgeModel: ObservableObject {
         Task {
             await refresh()
             #if DEBUG
+            // Development: `-tab skills` opens a tab at launch.
+            if let name = UserDefaults.standard.string(forKey: "tab") { tab = ["skills": Tab.skills, "me": .me][name] ?? .chrome }
             // Development: `-autoProvePublic YES` runs a public-profile proof at launch (screens without GitHub sign-in).
             if UserDefaults.standard.bool(forKey: "autoProvePublic") { provePublic() }
-            // `-previewBadge YES` shows a sample badge (design work; nothing is issued).
-            if UserDefaults.standard.bool(forKey: "previewBadge") {
+            // `-previewBadge YES` shows sample badges, `-previewBadge github` one of them, and `-previewEarn YES` earns the
+            // Apple Music one eight seconds later (design work; nothing is issued).
+            if let which = UserDefaults.standard.string(forKey: "previewBadge") {
                 var sample = Facts(login: "octocat", accountAgeYears: 15, active: true)
                 (sample.version, sample.sinceYear, sample.yearsActive, sample.contributions12m, sample.reposContributed) = (2, 2014, 9, 640, 23)
                 sample.languages = [("TypeScript", 62), ("Rust", 21), ("Swift", 9), ("Other", 8)]
-                badges = [
+                let samples = [
                     Badge(family: Family.github, kind: .developer(sample), verifiedAt: Date(), attestation: "6wPLWihEgk7ks9RHsbsEB72PrdtxrYp5uXB66oiFrsQu"),
                     Badge(family: Family.appleMusic, kind: .listener(Listening(
                           genres: [("Electronic", 55), ("Hip-Hop/Rap", 30), ("Pop", 15)], tracks: 100, librarySize: 14555)), verifiedAt: Date(), attestation: "E39MShTEG2vhRTC64uPK345ZKWTndXaHGSfWyAwZrmyR"),
                 ]
+                badges = which == "github" ? [samples[0]] : samples
+                unreachable = false
+                if UserDefaults.standard.bool(forKey: "previewEarn") {
+                    try? await Task.sleep(for: .seconds(8))
+                    (badges, justIssued) = (samples, Family.appleMusic)
+                    celebrate()
+                }
             }
             #endif
         }
@@ -148,8 +161,10 @@ final class BadgeModel: ObservableObject {
         guard let client else { loaded = true; return note("no wallet") }
         do {
             badges = try await client.badges().compactMap(Self.badge)
+            unreachable = false
             note("badges: \(badges.map(\.family))")
         } catch {
+            unreachable = !(error is CancellationError) && (error as? URLError)?.code != .cancelled
             note("badges failed: \(error)")
         }
         loaded = true
@@ -166,7 +181,8 @@ final class BadgeModel: ObservableObject {
                 note("issued: \(json["attestation"] ?? "?")")
                 justIssued = json["family"] as? String
                 await refresh()
-                flow = .done
+                // Solana can take a moment to show it: then a page says so.
+                if justIssued.flatMap(badge) != nil { celebrate() } else { flow = .done }
             } catch {
                 note("issue failed: \(error)")
                 flow = .failed(Self.explain(error), "\(error)")
@@ -174,9 +190,16 @@ final class BadgeModel: ObservableObject {
         }
     }
 
-    /// Closes the verification screen; after a new badge, shows it.
+    /// Back to the wall, where the new medal lights up.
+    private func celebrate() {
+        tab = .skills
+        flow = nil
+        issued += 1
+    }
+
+    /// Closes the verification screen.
     func finish() {
-        if case .done = flow { tab = .badges }
+        if case .done = flow { tab = .skills; Task { await refresh() } }
         flow = nil
     }
 
@@ -415,7 +438,7 @@ final class BadgeModel: ObservableObject {
         if text.contains("notary") || text.contains("connect") { return "Could not reach Chrome DAO's notary. Check your network and try again." }
         if text.contains("GitHub answered") { return "GitHub refused the request. Sign in again." }
         if text.contains("api.music.apple.com answered") { return "Apple Music refused the request. Check that your Apple Music subscription is active." }
-        if text.contains("tracks revealed") { return "Your Apple Music library needs at least 5 songs for a badge." }
+        if text.contains("tracks revealed") { return "Your Apple Music library needs at least 5 songs for this skill." }
         return "Something went wrong while proving. Try again."
     }
 }

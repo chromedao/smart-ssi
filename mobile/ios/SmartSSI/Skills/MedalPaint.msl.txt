@@ -1,0 +1,226 @@
+// The colours of the medals (Skills/MedalPaint.swift): an oil film on the rim, like the Hub's guide, and one small
+// moving scene behind each symbol. Compiled by the phone when the page opens. Written in screen colours.
+#include <metal_stdlib>
+using namespace metal;
+
+struct Look {
+    float4x4 turn;   // the medal's own turn: its front looks at +z
+    float4 a, b;     // the skill's two colours
+    float time, level, over, scene;
+};
+
+static float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+static float noise(float2 p) {
+    float2 i = floor(p), f = fract(p);
+    f = f * f * (3 - 2 * f);
+    return mix(mix(hash(i), hash(i + float2(1, 0)), f.x), mix(hash(i + float2(0, 1)), hash(i + float2(1, 1)), f.x), f.y);
+}
+static float layers(float2 p) {
+    float a = 0.5, s = 0;
+    for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + 7.1; a *= 0.5; }
+    return s;
+}
+static float3 oil(float f) { return 0.5 + 0.5 * cos(6.28318 * (f + float3(0.02, 0.36, 0.66))); }
+static float3 deeper(float3 c) { return c * c * (3 - 2 * c); }
+/// The target keeps screen colours: it is told linear ones.
+static float4 shown(float3 c) {
+    c = saturate(c);
+    return float4(select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045), 1);
+}
+
+// ---- the rim, painted flat along its uvs
+
+/// The studio round the medal, from straight below to straight above.
+static float studio(float y) {
+    float e = asin(clamp(y, -1.0, 1.0)) / 3.14159 + 0.5;
+    float c = mix(0.78, 0.6, smoothstep(0.0, 0.13, e));
+    c = mix(c, 0.26, smoothstep(0.13, 0.27, e));
+    c = mix(c, 0.05, smoothstep(0.27, 0.40, e));
+    c = mix(c, 1.0, smoothstep(0.425, 0.445, e));
+    c = mix(c, 0.58, smoothstep(0.47, 0.56, e));
+    c = mix(c, 0.1, smoothstep(0.56, 0.64, e));
+    c = mix(c, 0.45, smoothstep(0.64, 0.76, e));
+    c = mix(c, 0.97, smoothstep(0.76, 0.84, e));
+    return mix(c, 0.25, smoothstep(0.86, 1.0, e));
+}
+
+struct Skin { float4 at [[position]]; float3 place, normal; };
+
+vertex Skin rimSkin(uint id [[vertex_id]], const device packed_float3 *places [[buffer(0)]], const device packed_float3 *normals [[buffer(1)]],
+                    const device packed_float2 *uvs [[buffer(2)]]) {
+    float2 uv = uvs[id];
+    return { float4(uv * 2 - 1, 0, 1), float3(places[id]), float3(normals[id]) };
+}
+
+fragment float4 rimPaint(Skin in [[stage_in]], constant Look &look [[buffer(0)]]) {
+    float3 n = normalize((look.turn * float4(normalize(in.normal), 0)).xyz), v = float3(0, 0, 1);
+    float facing = saturate(n.z);
+    float3 r = reflect(-v, n);
+    float s = studio(r.y) * (0.72 + 0.28 * cos(atan2(r.x, r.z) * 2 - 0.6));
+    float around = atan2(in.place.y, in.place.x), t = 0.12 + look.scene * 0.137 + look.time * 0.035;
+    float film = (1 - facing) * 0.55 + n.y * 0.3 + n.x * 0.2 + around / 6.28318 + sin(around * 3 + look.time * 0.4) * 0.06 + t;
+    float3 hue = oil(film);
+    hue = mix(hue, deeper(hue), 0.7);
+    float3 own = pow(mix(look.a.rgb, look.b.rgb, smoothstep(-0.75, 0.75, sin(around - 0.7 + n.y * 0.5))), 0.8);
+    float3 tint = mix(own, hue, 0.34) * 1.35 + 0.05;
+    float3 color = tint * (0.2 + s * 0.85) + pow(smoothstep(0.8, 1.0, s), 2) * 0.45;
+    color += hue.brg * pow(1 - facing, 3) * 0.45;
+    float3 dark = float3(0.20, 0.20, 0.21) * (0.35 + 0.65 * s);
+    return shown(mix(dark, color, saturate(look.level)) + look.over * 0.3);
+}
+
+// ---- the scenes
+
+struct Pane { float4 at [[position]]; float2 p; };
+
+vertex Pane sceneSheet(uint id [[vertex_id]]) {
+    float2 at = float2(id == 1 ? 3 : -1, id == 2 ? 3 : -1);
+    return { float4(at, 0, 1), at };
+}
+
+/// Over the clouds, late in the day.
+static float3 sky(float2 p, float2 q, float t) {
+    float2 a = p - q * 0.5;
+    float3 c = mix(float3(1, 0.62, 0.42), float3(0.98, 0.45, 0.62), smoothstep(-0.7, -0.2, a.y));
+    c = mix(c, float3(0.25, 0.42, 0.98), smoothstep(-0.25, 0.45, a.y));
+    c = mix(c, float3(0.10, 0.10, 0.55), smoothstep(0.4, 1.1, a.y));
+    float2 sun = a - float2(0.35, -0.25);
+    c += float3(1, 0.8, 0.5) * exp(-dot(sun, sun) * 7) * 0.8;
+    for (int i = 0; i < 3; i++) {
+        float far = i, m = 0, lit = 0;
+        float2 b = p - q * (0.42 - 0.17 * far);
+        b.y += 0.24 + 0.27 * far;
+        for (int k = 0; k < 11; k++) {
+            float f = k, x = fract((f * 0.23 + 0.06 * sin(f * 3.1 + far)) / 2.53 + t * 0.012 * (1 + far)) * 2.53 - 1.265;
+            float2 e = (b - float2(x, 0.10 * sin(f * 2.3 + far * 1.9) - 0.09)) / (0.17 + 0.07 * hash(float2(f, far + 2)));
+            float in = 1 - dot(e, e), here = smoothstep(0.0, 0.12, in);
+            float light = saturate(0.5 + 0.55 * dot(float3(e, sqrt(max(in, 0.0))), normalize(float3(0.35, 0.75, 0.45))));
+            lit = mix(lit, light, here);
+            m = max(m, here);
+        }
+        float under = smoothstep(-0.06, -0.12, b.y);
+        lit = mix(lit, 0.38, under * (1 - m));
+        m = max(m, under);
+        c = mix(c, mix(mix(float3(0.50, 0.40, 0.92), float3(0.86, 0.48, 0.86), far * 0.4), float3(1, 0.90, 0.92), lit), m);
+    }
+    return c;
+}
+
+/// The sun comes up over the road.
+static float3 sunrise(float2 p, float2 q, float t) {
+    float2 a = p - q * 0.45 - float2(0, -0.05);
+    float3 c = mix(float3(1, 0.70, 0.08), float3(1, 0.42, 0.12), smoothstep(-0.12, 0.12, sin(atan2(a.y, a.x) * 14 + t * 0.7)));
+    c = mix(float3(1, 0.96, 0.62), c, smoothstep(0.12, 0.62, length(a)));
+    float2 b = p - q * 0.25;
+    float k = -0.22 + 0.09 * sin(b.x * 3 + 0.6 + t * 0.10);
+    c = mix(c, float3(0.10, 0.72, 0.48), smoothstep(k + 0.012, k - 0.012, b.y));
+    b = p - q * 0.12;
+    k = -0.42 + 0.10 * sin(b.x * 2.6 + 2.4 + t * 0.22);
+    c = mix(c, float3(0.66, 0.90, 0.10), smoothstep(k + 0.012, k - 0.012, b.y));
+    b = p - q * 0.03;
+    k = -0.68 + 0.05 * cos(b.x * 2 + t * 0.45);
+    return mix(c, float3(0.05, 0.38, 0.40), smoothstep(k + 0.012, k - 0.012, b.y));
+}
+
+/// Down a well of light.
+static float3 well(float2 p, float2 q, float t) {
+    float2 a = p - q * (0.55 * (1 - length(p) * 0.8));
+    float d = length(a), z = 0.42 / (d + 0.06), ring = fract(z * 1.7 + t * 0.6), angle = atan2(a.y, a.x);
+    float3 c = mix(float3(0.20, 0.95, 1), float3(0.24, 0.10, 0.85), smoothstep(0.05, 0.62, d));
+    c = mix(c, float3(0.10, 0.02, 0.32), smoothstep(0.55, 1.05, d));
+    c *= 0.55 + 0.75 * smoothstep(0.0, 0.16, ring) * smoothstep(1.0, 0.35, ring);
+    c += float3(0.3, 0.9, 1) * pow(max(0.0, sin(angle * 23 + floor(z * 1.7 + t * 0.6) * 2)), 18) * 0.55 * smoothstep(0.1, 0.5, d);
+    return c + float3(0.75, 1, 1) * exp(-d * d * 26);
+}
+
+/// Here the code belongs: the Ring's own, one sheet in front of another.
+static float3 code(float2 p, float2 q, texture2d<float> sheet) {
+    constexpr sampler around(filter::linear, mip_filter::linear, address::repeat);
+    float2 near = (p - q * 0.12) * float2(0.7, 0.5) + 0.5, far = (p - q * 0.4) * float2(1.0, 0.72) + 0.63;
+    float g = sheet.sample(around, float2(near.x, 1 - near.y)).a, h = sheet.sample(around, float2(far.x, 1 - far.y)).a;
+    float3 c = mix(float3(0, 0.16, 0.22), float3(0, 0.42, 0.30), smoothstep(-0.8, 0.8, p.y + p.x * 0.3));
+    c += float3(0, 0.55, 0.55) * h * 0.22;
+    return c + mix(float3(0.1, 1, 0.75), float3(0.75, 1, 0.15), smoothstep(-0.7, 0.7, p.x - p.y)) * g * 0.75;
+}
+
+/// A sound, spreading from the middle.
+static float3 wave(float2 p, float2 q, float t) {
+    float2 a = p - q * 0.3;
+    float d = length(a);
+    float w = d * 13 - t * 2.4 + 0.9 * sin(atan2(a.y, a.x) * 5 + d * 5) * smoothstep(0.1, 0.8, d);
+    float3 c = mix(float3(1, 0.72, 0.18), float3(1, 0.16, 0.30), smoothstep(0.0, 0.5, d));
+    c = mix(c, float3(0.42, 0.06, 0.62), smoothstep(0.4, 1.0, d));
+    return c * (0.5 + 0.72 * smoothstep(0.15, 0.85, 0.5 + 0.5 * sin(w)));
+}
+
+/// The lines of a finger.
+static float3 finger(float2 p, float2 q, float t) {
+    float2 a = (p - q * 0.3) * float2(1.12, 0.86) + float2(0, 0.12);
+    float w = length(a) * 17 + 2.6 * layers(a * 2.4) + 0.6 * a.x - t * 0.25;
+    float3 c = mix(float3(0.30, 0.12, 0.80), float3(0.12, 0.75, 0.95), smoothstep(-0.8, 0.8, p.y));
+    return c * (0.45 + 0.75 * smoothstep(0.25, 0.6, 0.5 + 0.5 * sin(w * 2)));
+}
+
+/// The guide itself.
+static float3 film(float2 p, float2 q, float t) {
+    float2 a = p - q * 0.35, u = a + 0.28 * float2(sin(a.y * 3.1 + 1 + t * 0.35), sin(a.x * 2.7 + 2.4 - t * 0.28));
+    float w = 0.34 * sin(u.x * 2.1 + u.y * 1.3) + 0.30 * sin(u.y * 2.4 - u.x * 0.8 + 1.7);
+    float3 c = oil(w + length(a) * 0.30 + 0.52 + t * 0.03);
+    c = mix(mix(c, deeper(c), 0.5), float3(1), 0.10);
+    return c + pow(max(0.0, sin(u.x * 2.6 - u.y * 3.4 + 0.6)), 14) * 0.5;
+}
+
+/// The lanes of a track, and someone's light going round.
+static float3 track(float2 p, float2 q, float t) {
+    float2 a = p - q * 0.3 + 0.95;
+    float d = length(a) * 5.2, lane = floor(d);
+    float3 c = mix(float3(1, 0.28, 0.16), float3(0.86, 0.07, 0.28), fract(lane * 0.5) * 2);
+    float run = fract(atan2(a.y, a.x) / 1.5708 - t * (0.10 + 0.05 * hash(float2(lane, 3))) + hash(float2(lane, 1)));
+    c += float3(1, 0.55, 0.2) * pow(run, 9) * smoothstep(1.0, 0.93, run) * 0.7;
+    c = mix(c, float3(1, 0.93, 0.85), smoothstep(0.05, 0.02, abs(fract(d) - 0.5)) * 0.95);
+    return c * (1 + 0.35 * p.y);
+}
+
+/// Big pixels, changing one after the other.
+static float3 pixels(float2 p, float2 q, float t) {
+    float2 a = (p - q * 0.3) * 5 + 20, cell = floor(a), e = abs(fract(a) - 0.5);
+    float beat = t * 0.22 + hash(cell + 9), turn = floor(beat);
+    auto pick = [](float k) { return k < 0.33 ? float3(0.36, 0.16, 0.95) : k < 0.6 ? float3(0.95, 0.18, 0.70) : k < 0.82 ? float3(0.10, 0.72, 1) : float3(1, 0.78, 0.12); };
+    float3 c = mix(pick(hash(cell + 3 + turn)), pick(hash(cell + 4 + turn)), smoothstep(0.88, 1.0, fract(beat)));
+    c *= 0.62 + 0.42 * smoothstep(-1.0, 1.0, p.y);
+    return c * (smoothstep(0.5, 0.45, max(e.x, e.y)) * 0.6 + 0.5);
+}
+
+/// A board that runs away.
+static float3 board(float2 p, float2 q, float t) {
+    float2 a = p - q * 0.3;
+    float y = 1.05 - a.y * 0.9;
+    float2 g = float2(a.x / y * 3.2, 3.4 / y + fmod(t * 0.12, 2.0)), wide = fwidth(float2(a.x / y * 3.2, 3.4 / y)) + 1e-4;
+    // Soft edges, as wide as a pixel: far away the squares melt.
+    float2 s = saturate((0.5 - abs(fract(g) - 0.5)) / wide + 0.5) * (fmod(abs(floor(g)), 2.0) * 2 - 1);
+    float3 c = mix(float3(0.45, 0.04, 0.20), float3(1, 0.70, 0.22), 0.5 + 0.5 * s.x * s.y);
+    return c * (0.55 + 0.5 * smoothstep(1.0, -0.9, p.y));
+}
+
+fragment float4 scenePaint(Pane in [[stage_in]], constant Look &look [[buffer(0)]], texture2d<float> sheet [[texture(0)]]) {
+    float2 p = in.p;
+    // What is far behind the symbol moves with the turn.
+    float3 eye = (transpose(look.turn) * float4(0, 0, 1, 0)).xyz;
+    float2 q = eye.xy / max(eye.z, 0.3);
+    float t = look.time;
+    float3 c;
+    switch (int(look.scene + 0.5)) {
+        case 0: c = sky(p, q, t); break;
+        case 1: c = sunrise(p, q, t); break;
+        case 2: c = well(p, q, t); break;
+        case 3: c = code(p, q, sheet); break;
+        case 4: c = wave(p, q, t); break;
+        case 5: c = finger(p, q, t); break;
+        case 6: c = film(p, q, t); break;
+        case 7: c = track(p, q, t); break;
+        case 8: c = pixels(p, q, t); break;
+        default: c = board(p, q, t);
+    }
+    c *= mix(1.0, 0.42, smoothstep(0.72, 1.0, length(p)));
+    return shown(c * saturate(look.level) + look.over * 0.3);
+}

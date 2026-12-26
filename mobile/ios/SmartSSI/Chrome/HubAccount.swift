@@ -8,6 +8,9 @@ struct Look: Codable, Equatable {
         var model: String
         var tint: String
         var mono: String?
+        /// One trait: a model in one of its colours.
+        var key: String { Self.key(model, tint) }
+        static func key(_ model: String, _ tint: String) -> String { model + tint }
     }
     var skin: String
     var outfit: String
@@ -16,12 +19,22 @@ struct Look: Codable, Equatable {
     var pieces: [Piece]
     /// The background of its picture: top left, top right, half-way down left and right.
     var backdrop: [String]?
+    /// The body keeps the Hub's graphite: a player without a Chrome who tries something on.
+    var bare: Bool?
+
+    static let graphite = Look(skin: "#3a3c42", outfit: "#3a3c42", accent: "#00ff41", pieces: [], bare: true)
 }
 
 /// The signed-in player, as the Hub tells it.
 struct Player: Codable, Equatable {
     struct Shown: Codable, Equatable { var id: Int; var look: Look }
-    struct Held: Codable, Equatable, Identifiable { var id: Int; var name: String; var art: URL }
+    struct Held: Codable, Equatable, Identifiable {
+        var id: Int, name: String, art: URL
+        /// The accessories of its own metadata. Absent from a Hub that does not say.
+        var wears: [Look.Piece]?
+    }
+    /// Something the game taught them, and the day; no day for one learnt before the Hub kept them.
+    struct Learnt: Codable, Equatable { var id: String; var at: String? }
     var name: String
     /// The Chrome they show; nil when they hold none.
     var chrome: Shown?
@@ -30,6 +43,15 @@ struct Player: Codable, Equatable {
     var news: Bool?
     /// Whether the Hub knows real Rings.
     var ring: Bool?
+    /// What the game taught them. Absent from a Hub that does not say.
+    var skills: [Learnt]?
+    /// Their best score down the well. Absent from a Hub that does not say, and from a player who never fell.
+    var best: Int?
+
+    /// What the fitting room opens: the accessories of every Chrome held, and nothing else.
+    var owned: Set<String> {
+        Set(chromes.flatMap { $0.wears ?? [] }.map(\.key)).union((chrome?.look.pieces ?? []).map(\.key))
+    }
 }
 
 /// The player's Hub account in the app. Signing in happens on the Hub's own page, in the system's sign-in window;
@@ -40,6 +62,10 @@ final class HubAccount: ObservableObject {
     /// The last player known, kept for a start without a connection.
     @Published private(set) var player: Player?
     @Published private(set) var signingIn = false
+    /// The colours and the background of each Chrome held, to build one's own with.
+    @Published private(set) var bodies: [Int: Look] = [:]
+    /// Accessories a new Chrome has just brought.
+    @Published private(set) var fresh: Set<String> = []
     /// The Chrome being put on.
     @Published private(set) var choosing: Int?
     @Published var notice: String?
@@ -58,6 +84,7 @@ final class HubAccount: ObservableObject {
     private struct Done: Decodable {}
     private struct Goodbye: Decodable { var appleByHand: Bool }
     struct BeforeDeleting: Decodable { var walletKey: Bool; var apple: Bool }
+    private struct Bodies: Decodable { struct One: Decodable { var id: Int; var look: Look }; var bodies: [One] }
     enum Trouble: Error { case signedOut, refused(String) }
 
     /// Signs this phone in for thirty days, renewed at each use. In the keychain, on this phone only.
@@ -80,6 +107,7 @@ final class HubAccount: ObservableObject {
             return
         }
         player = (try? Data(contentsOf: Self.cache)).flatMap { try? JSONDecoder().decode(Player.self, from: $0) }
+        bodies = (try? Data(contentsOf: Self.colours)).flatMap { try? JSONDecoder().decode([Int: Look].self, from: $0) } ?? [:]
     }
 
     var signedIn: Bool { device != nil }
@@ -123,7 +151,31 @@ final class HubAccount: ObservableObject {
     func refresh() async {
         guard signedIn, choosing == nil else { return }
         await take { try await self.authorized("GET", nil) }
+        await learnBodies()
     }
+
+    /// Reads the colours of the Chromes not seen yet. A Hub that does not tell them, or no connection: what is known stays.
+    private func learnBodies() async {
+        guard let player else { return }
+        let mine = era
+        var known = bodies.filter { id, _ in player.chromes.contains { $0.id == id } }
+        if let shown = player.chrome, shown.look.backdrop != nil { known[shown.id] = shown.look }
+        if player.chromes.contains(where: { known[$0.id] == nil }) {
+            do {
+                let answer: Bodies = try await authorized("GET", nil, at: "bodies")
+                for one in answer.bodies { known[one.id] = one.look }
+            } catch { NSLog("[hub] no colours: %@", String(describing: error)) }
+        }
+        guard mine == era, known != bodies else { return }
+        bodies = known
+        try? JSONEncoder().encode(known).write(to: Self.colours, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// What the player's Chromes unlock.
+    var owned: Set<String> { player?.owned ?? [] }
+
+    /// The new accessories have been seen.
+    func seen() { fresh = [] }
 
     func choose(_ id: Int) {
         guard choosing == nil, id != player?.chrome?.id else { return }
@@ -164,6 +216,7 @@ final class HubAccount: ObservableObject {
         do {
             let bye: Goodbye = try await authorized("DELETE", ["device": device ?? "", "walletSaved": walletSaved], at: "account")
             forget()
+            Workshop.shared.wipe()
             return bye.appleByHand
         } catch Trouble.signedOut {
             forget()
@@ -176,8 +229,11 @@ final class HubAccount: ObservableObject {
         do {
             let next = try await ask()
             guard mine == era else { return }
+            // A Chrome bought or won since the last time: say what it unlocks. Nothing to compare with from an older Hub.
+            let new = player.map { old in old.chromes.contains { $0.wears == nil } ? [] : next.owned.subtracting(old.owned) } ?? []
             player = next
             notice = nil
+            announce(new)
             // iOS does not make this folder by itself.
             try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try? JSONEncoder().encode(next).write(to: Self.cache, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -191,8 +247,22 @@ final class HubAccount: ObservableObject {
         }
     }
 
+    private func announce(_ new: Set<String>) {
+        let names = Accessory.all.flatMap { one in one.colors.filter { new.contains(Look.Piece.key(one.model, $0.tint)) }.map(\.name) }
+        guard !names.isEmpty else { return }
+        fresh.formUnion(new)
+        let words = "Unlocked: " + names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
+        notice = words
+        Task {
+            try? await Task.sleep(for: .seconds(8))
+            if notice == words { notice = nil }
+        }
+    }
+
     private func forget() {
         era += 1
+        (bodies, fresh) = ([:], [])
+        try? FileManager.default.removeItem(at: Self.colours)
         (device, session, player, notice, renewing) = (nil, nil, nil, nil, nil)
         Vault.write(nil)
         News.shared.forget()
@@ -250,6 +320,8 @@ final class HubAccount: ObservableObject {
     }
 
     private static var cache: URL { .applicationSupportDirectory.appending(path: "player.json") }
+
+    private static var colours: URL { .applicationSupportDirectory.appending(path: "bodies.json") }
 
     private static func random() -> String {
         base64url(SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) })
