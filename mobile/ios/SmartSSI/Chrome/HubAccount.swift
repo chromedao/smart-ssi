@@ -45,8 +45,15 @@ struct Player: Codable, Equatable {
     var ring: Bool?
     /// What the game taught them. Absent from a Hub that does not say.
     var skills: [Learnt]?
+    /// The equipment they found there. Absent from a Hub that does not say.
+    var gear: [String]?
     /// Their best score down the well. Absent from a Hub that does not say, and from a player who never fell.
     var best: Int?
+
+    /// The equipment to try on: what they found. A skill learnt with it says so too, to an older Hub's player.
+    var found: Set<Gear> {
+        Set(((gear ?? []) + (skills ?? []).map(\.id)).compactMap(Gear.init))
+    }
 
     /// What the fitting room opens: the accessories of every Chrome held, and nothing else.
     var owned: Set<String> {
@@ -69,6 +76,8 @@ final class HubAccount: ObservableObject {
     /// The Chrome being put on.
     @Published private(set) var choosing: Int?
     @Published var notice: String?
+    /// The last unlocking told.
+    private var news: String?
 
     static let hub: URL = {
         #if DEBUG
@@ -173,6 +182,8 @@ final class HubAccount: ObservableObject {
 
     /// What the player's Chromes unlock.
     var owned: Set<String> { player?.owned ?? [] }
+    /// The equipment found in the game.
+    var found: Set<Gear> { player?.found ?? [] }
 
     /// The new accessories have been seen.
     func seen() { fresh = [] }
@@ -231,9 +242,11 @@ final class HubAccount: ObservableObject {
             guard mine == era else { return }
             // A Chrome bought or won since the last time: say what it unlocks. Nothing to compare with from an older Hub.
             let new = player.map { old in old.chromes.contains { $0.wears == nil } ? [] : next.owned.subtracting(old.owned) } ?? []
+            let brought = player.map { old in old.gear == nil ? [] : next.found.subtracting(old.found) } ?? []
             player = next
-            notice = nil
-            announce(new)
+            // The app asks twice as it opens: the second answer leaves the good news up.
+            if notice != news { notice = nil }
+            announce(new, brought)
             // iOS does not make this folder by itself.
             try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try? JSONEncoder().encode(next).write(to: Self.cache, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -247,12 +260,12 @@ final class HubAccount: ObservableObject {
         }
     }
 
-    private func announce(_ new: Set<String>) {
-        let names = Accessory.all.flatMap { one in one.colors.filter { new.contains(Look.Piece.key(one.model, $0.tint)) }.map(\.name) }
+    private func announce(_ new: Set<String>, _ gear: Set<Gear>) {
+        let names = Gear.allCases.filter(gear.contains).map(\.name) + Accessory.all.flatMap { one in one.colors.filter { new.contains(Look.Piece.key(one.model, $0.tint)) }.map(\.name) }
         guard !names.isEmpty else { return }
-        fresh.formUnion(new)
+        fresh.formUnion(new.union(gear.map(\.rawValue)))
         let words = "Unlocked: " + names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
-        notice = words
+        (notice, news) = (words, words)
         Task {
             try? await Task.sleep(for: .seconds(8))
             if notice == words { notice = nil }

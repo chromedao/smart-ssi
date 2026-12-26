@@ -42,7 +42,7 @@ struct MyChromeTab: View {
 
     /// One of the player's creations on stage, or their Chrome again.
     private func show(_ creation: Creation?) {
-        fitting = creation?.fitting.only(account.owned) ?? Fitting()
+        fitting = creation?.fitting.only(account.owned, account.found) ?? Fitting()
         making = creation?.id
     }
 

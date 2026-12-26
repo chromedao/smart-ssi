@@ -9,6 +9,10 @@ enum Gear: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var name: String { self == .wingsuit ? "Wingsuit" : "Bicycle" }
 
+    /// Where to look, for a player who has not found it. The game does not name the bicycle before it is built.
+    var clue: String { self == .wingsuit ? "It waits for you in the Hub." : "Something waits deep under the Hub." }
+    var secret: Bool { self == .bicycle }
+
     @MainActor var picture: UIImage? {
         if let known = Self.pictures[self] { return known }
         let made = Bundle.main.url(forResource: "gear-" + rawValue, withExtension: "webp").flatMap { UIImage(contentsOfFile: $0.path) }
