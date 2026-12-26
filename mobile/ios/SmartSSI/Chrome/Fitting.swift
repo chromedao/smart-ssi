@@ -55,8 +55,9 @@ struct Fitting: Codable, Equatable {
     }
 
     /// Without what the player no longer holds.
-    func only(_ owned: Set<String>) -> Fitting {
+    func only(_ owned: Set<String>, _ found: Set<Gear>) -> Fitting {
         var left = self
+        left.gear = gear.flatMap { found.contains($0) ? $0 : nil }
         left.picks = picks.filter { _, pick in
             if case let .wears(model, tint) = pick { owned.contains(Look.Piece.key(model, tint)) } else { true }
         }
@@ -114,6 +115,8 @@ struct FittingRoom: View {
     enum Shelf: String, CaseIterable { case body = "Body", head = "Head", face = "Face", scene = "Scene", gear = "Gear", chrome = "Chrome" }
     @State private var chosen: Shelf?
     @State private var touched = 0
+    /// Equipment still to find, just touched: the line says where to look.
+    @State private var wished: Gear?
 
     private var shelf: Shelf { chosen ?? (building ? .body : .head) }
     private var shelves: [Shelf] {
@@ -162,7 +165,7 @@ struct FittingRoom: View {
                     Scenery(backdrop: $0?.backdrop ?? []).clipShape(RoundedRectangle(cornerRadius: 11)).padding(6)
                 }
             } else if shelf == .gear {
-                line(fitting.gear.map { "\($0.name), from the game" } ?? "What the game lends it.", nil)
+                line(wished?.clue ?? fitting.gear.map { "\($0.name), from the game" } ?? "What you find in the Hub comes here.", nil)
                 garage
             } else {
                 let worn = fitting.worn(slot, on: own)
@@ -173,10 +176,12 @@ struct FittingRoom: View {
         .padding(14)
         .floating(tint: nil, plain: ink.opacity(0.1), in: RoundedRectangle(cornerRadius: 28))
         .animation(.snappy(duration: 0.25), value: fitting)
+        .animation(.snappy(duration: 0.25), value: wished)
         .sensoryFeedback(.selection, trigger: touched)
         .onChange(of: whole, initial: true) { _, now in seeWhole(now) }
         #if DEBUG
-        // `-fit bicycle` opens on it.
+        // `-fit garage` opens on the equipment, `-fit bicycle` on it.
+        .onAppear { if UserDefaults.standard.string(forKey: "fit") == "garage" { chosen = .gear } }
         .onChange(of: fitting.gear, initial: true) { _, now in if now != nil, ["gears", now?.rawValue].contains(UserDefaults.standard.string(forKey: "fit")) { chosen = .gear } }
         #endif
     }
@@ -184,7 +189,7 @@ struct FittingRoom: View {
     private func tabs(_ font: Font, _ side: CGFloat) -> some View {
         HStack(spacing: 2) {
             ForEach(shelves, id: \.self) { one in
-                Button { chosen = one } label: {
+                Button { chosen = one; wished = nil } label: {
                     Text(one.rawValue).font(font.monospaced().weight(shelf == one ? .bold : .regular)).lineLimit(1).fixedSize()
                         .foregroundStyle(ink.opacity(shelf == one ? 1 : 0.65))
                         .padding(.horizontal, side).frame(minHeight: 44)
@@ -227,15 +232,25 @@ struct FittingRoom: View {
         touched += 1
     }
 
-    /// The wings and the bicycle.
+    /// The wings and the bicycle, once found.
     private var garage: some View {
         HStack(spacing: 8) {
             tile(on: fitting.gear == nil, says: "On foot") { lend(nil) } picture: {
                 Image(systemName: "nosign").font(.title2).foregroundStyle(ink.opacity(0.6))
             }
             ForEach(Gear.allCases) { gear in
-                tile(on: fitting.gear == gear, says: gear.name) { lend(gear) } picture: {
-                    if let picture = gear.picture { Image(uiImage: picture).resizable().scaledToFit().padding(5) }
+                if account.found.contains(gear) {
+                    tile(on: fitting.gear == gear, says: gear.name) { lend(gear) } picture: {
+                        if let picture = gear.picture { Image(uiImage: picture).resizable().scaledToFit().padding(5) }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if account.fresh.contains(gear.rawValue) {
+                            Circle().fill(ring).frame(width: 9, height: 9).padding(7).accessibilityHidden(true)
+                        }
+                    }
+                } else {
+                    tile(on: false, says: gear.secret ? "Still to find" : "\(gear.name), still to find") { wish(gear) } picture: { missing(gear) }
+                        .accessibilityHint(gear.clue)
                 }
             }
             Spacer(minLength: 0)
@@ -243,7 +258,23 @@ struct FittingRoom: View {
         .frame(height: 68)
     }
 
+    /// The shape of it in the dark; a secret one shows nothing of itself.
+    @ViewBuilder private func missing(_ gear: Gear) -> some View {
+        if gear.secret {
+            Text("?").font(.title2.monospaced().bold()).foregroundStyle(ink.opacity(0.6))
+        } else if let picture = gear.picture {
+            Image(uiImage: picture).renderingMode(.template).resizable().scaledToFit().padding(5).foregroundStyle(ink.opacity(0.3))
+                .overlay { Image(systemName: "lock.fill").font(.footnote).foregroundStyle(ink.opacity(0.85)) }
+        }
+    }
+
+    private func wish(_ gear: Gear) {
+        wished = gear
+        touched += 1
+    }
+
     private func lend(_ gear: Gear?) {
+        wished = nil
         guard fitting.gear != gear else { return }
         fitting.gear = gear
         touched += 1
