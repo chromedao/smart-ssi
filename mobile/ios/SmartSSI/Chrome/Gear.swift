@@ -4,7 +4,7 @@ import simd
 
 /// What the game lends a Chrome to go further with. Models, pictures and poses are the Hub's own, taken from its code
 /// by mobile/scripts/build-gear.mjs.
-enum Gear: String, CaseIterable, Identifiable {
+enum Gear: String, Codable, CaseIterable, Identifiable {
     case wingsuit, bicycle
     var id: String { rawValue }
     var name: String { self == .wingsuit ? "Wingsuit" : "Bicycle" }

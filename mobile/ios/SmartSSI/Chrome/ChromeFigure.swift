@@ -234,6 +234,9 @@ final class ChromeFigure {
         grown = 0
     }
 
+    /// The middle of its head, on the stage.
+    var headCentre: SIMD3<Float> { hat.convert(position: [0, 0.68, 0], to: nil) }
+
     private func seatHat() {
         for part in parts {
             let names = part.model.jointNames

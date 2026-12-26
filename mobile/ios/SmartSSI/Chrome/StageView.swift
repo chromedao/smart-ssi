@@ -20,6 +20,9 @@ struct StageView: UIViewRepresentable {
     let stage: any StageSet
     let front: Bool
 
+    /// The 3D picture as it is now, on a clear background.
+    static func photo(_ done: @escaping @MainActor (UIImage?) -> Void) { Screen.shared.photo(done) }
+
     func makeUIView(context: Context) -> Slot { Slot() }
 
     func updateUIView(_ slot: Slot, context: Context) {
@@ -83,6 +86,10 @@ private final class Screen {
         stage = next
         // Leaving the tab while it loads must not stop it halfway.
         if next.loading == nil { next.loading = Task { await next.build() } }
+    }
+
+    func photo(_ done: @escaping @MainActor (UIImage?) -> Void) {
+        view.snapshot(saveToHDR: false) { image in Task { @MainActor in done(image) } }
     }
 
     private func step(_ dt: Float) {

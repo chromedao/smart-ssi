@@ -16,13 +16,33 @@ struct MyChromeTab: View {
     @State private var fitting = Fitting()
     @State private var trying = false
 
-    /// The Chrome as it is, everywhere.
-    private var own: Look? { stage.staged ?? account.player?.chrome?.look }
+    /// The creation on stage, in place of a Chrome held.
+    @State private var making: UUID?
+    @State private var removing = false
+    @ObservedObject private var workshop = Workshop.shared
+
+    /// The Chrome as it is, everywhere; or the blank one the player builds on.
+    private var own: Look? { making != nil ? fitting.base(account.bodies) : stage.staged ?? account.player?.chrome?.look }
 
     private func room(_ open: Bool) {
+        if open {
+            Task { await Wardrobe.open(); await Garage.open() }
+        } else {
+            account.seen()
+            if let making {
+                if fitting.untouched { workshop.remove(making); self.making = nil } else {
+                    stage.portrait { face in if self.making == making { workshop.keep(making, face: face) } }
+                }
+            } else { fitting = Fitting() }
+        }
         trying = open
         stage.fitting = open
-        if open { Task { await Wardrobe.open(); await Garage.open() } } else { fitting = Fitting() }
+    }
+
+    /// One of the player's creations on stage, or their Chrome again.
+    private func show(_ creation: Creation?) {
+        fitting = creation?.fitting.only(account.owned) ?? Fitting()
+        making = creation?.id
     }
 
     var body: some View {
@@ -48,7 +68,7 @@ struct MyChromeTab: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
                         // Hold the line for a second to see how fast the phone draws (for testers).
-                        Text(account.player?.chrome.map { "CHROME #\($0.id)" } ?? "CHROMES COMPANION")
+                        Text(making != nil ? "MADE BY YOU" : account.player?.chrome.map { "CHROME #\($0.id)" } ?? "CHROMES COMPANION")
                             .font(.caption.monospaced()).foregroundStyle(backdrop.accent)
                             .contentTransition(.numericText())
                             .contentShape(Rectangle().inset(by: -14))
@@ -65,15 +85,29 @@ struct MyChromeTab: View {
                     VStack(alignment: .trailing, spacing: 12) {
                         // Trying on, the whole width is for the hat.
                         if !trying { SettingsButton(account: account, ink: backdrop.ink).transition(.opacity) }
-                        if stage.ready, !trying {
+                        // What there is to try on is the player's own.
+                        if stage.ready, !trying, account.signedIn {
                             Button { room(true) } label: {
-                                Label("TRY ON", systemImage: "hanger").font(.footnote.monospaced().bold()).foregroundStyle(backdrop.ink)
+                                Label(making != nil ? "EDIT" : "TRY ON", systemImage: making != nil ? "slider.horizontal.3" : "hanger").font(.footnote.monospaced().bold()).foregroundStyle(backdrop.ink)
                                     .padding(.horizontal, 14).frame(minHeight: 44).contentShape(Capsule())
                                     .floating(tint: nil, plain: backdrop.ink.opacity(0.1), in: Capsule())
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Try accessories on")
+                            .accessibilityLabel(making != nil ? "Edit your creation" : "Try accessories on")
                             .transition(.opacity)
+                        }
+                        if !trying, let making {
+                            Button { removing = true } label: {
+                                Image(systemName: "trash").font(.subheadline.bold()).foregroundStyle(backdrop.ink)
+                                    .frame(width: 44, height: 44).contentShape(Circle())
+                                    .floating(tint: nil, plain: backdrop.ink.opacity(0.1), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Delete your creation")
+                            .transition(.opacity)
+                            .confirmationDialog("Delete this creation?", isPresented: $removing, titleVisibility: .visible) {
+                                Button("Delete", role: .destructive) { workshop.remove(making); show(nil) }
+                            } message: { Text("Your Chromes and their accessories stay yours.") }
                         }
                     }
                 }
@@ -88,10 +122,13 @@ struct MyChromeTab: View {
                 }
                 Spacer()
                 if trying {
-                    FittingRoom(account: account, fitting: $fitting, own: own, ink: backdrop.ink, ring: backdrop.ring, whole: { stage.whole = $0 }) { room(false) }
+                    FittingRoom(account: account, fitting: $fitting, own: own, ink: backdrop.ink, ring: backdrop.ring, building: making != nil, seeWhole: { stage.whole = $0 }) { room(false) }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else {
-                    Foot(account: account, backdrop: backdrop)
+                    Foot(account: account, backdrop: backdrop, making: making, show: show) {
+                        show(workshop.add())
+                        room(true)
+                    }
                         .transition(.opacity)
                 }
             }
@@ -108,6 +145,12 @@ struct MyChromeTab: View {
         .onChange(of: scene) { _, now in if now == .active { Task { await account.refresh(); await News.shared.renew(for: account) } } }
         .onChange(of: fitting.dress(own), initial: true) { _, look in stage.wear(look) }
         .onChange(of: fitting.gear) { _, gear in stage.take(gear) }
+        .onChange(of: fitting) { _, now in if let making, trying { workshop.keep(making, now) } }
+        .onChange(of: account.signedIn) { _, signed in
+            guard !signed else { return }
+            if trying { room(false) }
+            show(nil)
+        }
         #if DEBUG
         // Development: `-fit cap` at launch opens the fitting room with something on.
         .onChange(of: stage.ready) {
@@ -179,6 +222,9 @@ private let glassy = if #available(iOS 26, *) { true } else { false }
 private struct Foot: View {
     @ObservedObject var account: HubAccount
     let backdrop: Backdrop
+    let making: UUID?
+    let show: (Creation?) -> Void
+    let add: () -> Void
 
     var body: some View {
         VStack(spacing: 12) {
@@ -201,32 +247,41 @@ private struct Foot: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(account.signingIn)
-            } else if (account.player?.chromes.count ?? 0) > 1 {
-                ChromeShelf(account: account, ink: backdrop.ink, ring: backdrop.ring, inset: 20).padding(.horizontal, -20)
+            } else if account.player != nil {
+                ChromeShelf(account: account, ink: backdrop.ink, ring: backdrop.ring, inset: 20, wearing: making, show: show, add: add).padding(.horizontal, -20)
             }
         }
         .frame(maxWidth: .infinity)
     }
 }
 
-/// The Chromes the player holds; touching one shows it, here and in the game.
+/// The Chromes the player holds: touching one shows it, here and in the game. After them, those they built, and a blank one.
 struct ChromeShelf: View {
     @ObservedObject var account: HubAccount
     let ink: Color, ring: Color
     /// The empty space at both ends.
     let inset: CGFloat
+    /// The creation on stage.
+    let wearing: UUID?
+    var show: (Creation?) -> Void = { _ in }
+    /// Starts from a blank Chrome; without it, only the Chromes held are here.
+    var add: (() -> Void)?
+    @ObservedObject private var workshop = Workshop.shared
+
+    private func framed(_ on: Bool, _ picture: some View) -> some View {
+        picture.frame(width: 60, height: 60)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? ring : ink.opacity(0.2), lineWidth: on ? 2.5 : 1))
+    }
 
     var body: some View {
-        let worn = account.choosing ?? account.player?.chrome?.id
+        let worn = wearing == nil ? account.choosing ?? account.player?.chrome?.id : nil
         ScrollViewReader { shelf in
             ScrollView(.horizontal) {
                 HStack(spacing: 10) {
                     ForEach(account.player?.chromes ?? []) { held in
-                        Button { account.choose(held.id) } label: {
-                            AsyncImage(url: held.art) { $0.resizable().scaledToFill() } placeholder: { ink.opacity(0.08) }
-                                .frame(width: 60, height: 60)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(held.id == worn ? ring : ink.opacity(0.2), lineWidth: held.id == worn ? 2.5 : 1))
+                        Button { if wearing != nil { show(nil) }; account.choose(held.id) } label: {
+                            framed(held.id == worn, AsyncImage(url: held.art) { $0.resizable().scaledToFill() } placeholder: { ink.opacity(0.08) })
                                 .overlay { if account.choosing == held.id { ProgressView().tint(.white) } }
                         }
                         .buttonStyle(.plain)
@@ -234,13 +289,40 @@ struct ChromeShelf: View {
                         .accessibilityLabel(held.name)
                         .accessibilityAddTraits(held.id == worn ? .isSelected : [])
                     }
+                    if let add {
+                        ForEach(workshop.made.filter { !$0.fitting.untouched }) { one in
+                            Button { if wearing != one.id { show(one) } } label: {
+                                framed(one.id == wearing, ZStack {
+                                    Scenery(backdrop: one.fitting.scene.flatMap { account.bodies[$0]?.backdrop } ?? [])
+                                    if let face = workshop.face(one.id) { Image(uiImage: face).resizable().scaledToFill() }
+                                })
+                            }
+                            .buttonStyle(.plain)
+                            .id(one.id)
+                            .accessibilityLabel("Your creation \((workshop.made.firstIndex(of: one) ?? 0) + 1)")
+                            .accessibilityAddTraits(one.id == wearing ? .isSelected : [])
+                        }
+                        Button(action: add) {
+                            Image(systemName: "plus").font(.title2.weight(.semibold)).foregroundStyle(ink)
+                                .frame(width: 60, height: 60)
+                                .background(ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ink.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Build a Chrome")
+                    }
                 }
+                .frame(minWidth: 0)
                 .padding(.horizontal, inset)
             }
             .scrollIndicators(.hidden)
             .disabled(account.choosing != nil)
             .sensoryFeedback(.selection, trigger: account.choosing) { _, now in now != nil }
-            .onAppear { if let worn { shelf.scrollTo(worn, anchor: .center) } }
+            .onAppear {
+                if let wearing { shelf.scrollTo(wearing, anchor: .center) } else if let worn { shelf.scrollTo(worn, anchor: .center) }
+            }
+            .onChange(of: wearing) { _, now in if let now { withAnimation(.snappy) { shelf.scrollTo(now, anchor: .center) } } }
         }
     }
 }
@@ -301,6 +383,9 @@ final class ChromeStage: ObservableObject, StageSet {
     private var wanted: Look?
 
     func wear(_ look: Look?) {
+        // The background is not on the Chrome.
+        var look = look
+        look?.backdrop = nil
         // Coming back to the tab asks again for what is already on.
         guard look != wanted else { return }
         // The same Chrome with something else on needs no turn: the player is looking at its head.
@@ -345,8 +430,8 @@ final class ChromeStage: ObservableObject, StageSet {
     var aspect: Float = 0.46
     /// The height of the screen, in points.
     var points: Float = 874
-    /// What the clock and the shelves cover of it, trying things on.
-    private static let above: Float = 68, below: Float = 312
+    /// What the clock and the name, the shelves and the bar cover of it: at rest, then trying things on.
+    private static let above = SIMD2<Float>(140, 68), below = SIMD2<Float>(196, 312)
 
     let camera = PerspectiveCamera()
     private static let fov: Float = 24
@@ -464,6 +549,7 @@ final class ChromeStage: ObservableObject, StageSet {
 
     func step(_ dt: Float) {
         guard let figure, !asleep else { return }
+        if posing > 0 { posing -= dt; return }
         if !dragging {
             figure.spin += spinSpeed * dt
             spinSpeed *= exp(-3.2 * dt)
@@ -504,6 +590,35 @@ final class ChromeStage: ObservableObject, StageSet {
     }
 
     private var faded: Float = 0
+    /// The height the camera looks at and how much of the world it sees, floor to ceiling (metres).
+    private var seen: (middle: Float, tall: Float) = (0.9, 2)
+
+    /// Seconds left holding still for a picture.
+    private var posing: Float = 0
+
+    /// Its face now, square, on a clear background. The Chrome and the camera hold still until it is taken.
+    func portrait(tries: Int = 3, _ done: @escaping @MainActor (UIImage) -> Void) {
+        guard let head = figure?.headCentre else { return }
+        let (middle, tall) = seen
+        posing = 0.6
+        StageView.photo { photo in
+            // Too slow to come: it moved in between.
+            guard self.posing > 0 else {
+                if tries > 1 { self.portrait(tries: tries - 1, done) }
+                return
+            }
+            self.posing = 0
+            guard let photo, let picture = photo.cgImage else { return }
+            let high = CGFloat(picture.height), metre = high / CGFloat(tall), side = 0.62 * metre
+            let x = CGFloat(picture.width) / 2 + CGFloat(head.x) * metre, y = high / 2 - CGFloat(head.y - middle) * metre
+            guard let cut = picture.cropping(to: CGRect(x: x - side / 2, y: y - side / 2, width: side, height: side)) else { return }
+            let format = UIGraphicsImageRendererFormat()
+            (format.scale, format.opaque) = (1, false)
+            done(UIGraphicsImageRenderer(size: CGSize(width: 192, height: 192), format: format).image { _ in
+                UIImage(cgImage: cut).draw(in: CGRect(x: 0, y: 0, width: 192, height: 192))
+            })
+        }
+    }
 
     private func frame(_ height: Float) {
         // Tall enough for the body, wide enough for the arms and the ears.
@@ -511,15 +626,17 @@ final class ChromeStage: ObservableObject, StageSet {
         var whole = max(height * 1.75, 1.08 / aspect), centre = height * 0.513
         if room > 0.001 {
             // Between the clock and the shelves, on any phone.
-            let clear = max(0.3, 1 - (Self.above + Self.below) / points)
+            let above = simd_mix(Self.above.x, Self.above.y, raised), below = simd_mix(Self.below.x, Self.below.y, raised)
+            let clear = max(0.3, 1 - (above + below) / points)
             let need = max(shot.x / clear, shot.y / aspect)
             whole += (need - whole) * room
-            centre += (shot.z - ((Self.below - Self.above) / 2 / points - 0.035) * need - centre) * room
+            centre += (shot.z - ((below - above) / 2 / points - 0.035 * raised) * need - centre) * room
         }
         let close = max(0.62, 0.56 / aspect)
         let tall = whole + (close - whole) * near
         let middle = centre + (height * 0.80 + (figure?.kit?.lift ?? 0) - centre) * near - raised * tall * 0.035
         let away = tall / 2 / half
+        seen = (middle, tall)
         let from = SIMD3<Float>(0, middle + sin(tilt) * away, cos(tilt) * away)
         camera.look(at: [0, middle, 0], from: from, relativeTo: nil)
     }

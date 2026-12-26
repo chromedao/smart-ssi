@@ -1,5 +1,5 @@
 // The fitting room of My Chrome: what can be tried on (Traits/fitting.json, from the Hub's lib/head-traits.ts) and a
-// small picture of each accessory (Traits/Pictures/<id>.webp), rendered by a headless Chrome from the Hub's own models.
+// small picture of each accessory in each of its colours (Traits/Pictures/<id>-<rrggbb>.webp), rendered by a headless Chrome from the Hub's own models.
 //
 //   node build-fitting.mjs <hub checkout, with node_modules>
 import { spawn } from 'node:child_process';
@@ -49,13 +49,16 @@ const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath(
 try {
   for (const { model, colors } of ${JSON.stringify(list)}) {
     const { scene: worn } = await loader.loadAsync('/public/hub/traits/' + model + '.glb');
-    worn.traverse((o) => { if (!o.isMesh) return; for (const m of [o.material].flat()) { m.side = THREE.DoubleSide; if (!m.name.startsWith('Tint')) continue; m.color.set(colors[0].tint); if (m.emissive.getHex()) m.emissive.set(colors[0].tint); } });
+    const paint = (tint) => worn.traverse((o) => { if (!o.isMesh) return; for (const m of [o.material].flat()) { m.side = THREE.DoubleSide; if (!m.name.startsWith('Tint')) continue; m.color.set(tint); if (m.emissive.getHex()) m.emissive.set(tint); } });
     worn.rotation.set(0.1, 0.42, 0); scene.add(worn);
     const box = new THREE.Box3().setFromObject(worn, true), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
     const half = Math.max(size.x, size.y) / 2 * 1.06, camera = new THREE.OrthographicCamera(-half, half, half, -half, 0.1, 20);
-    camera.position.set(mid.x, mid.y, mid.z + 10); renderer.render(scene, camera);
-    pen.clearRect(0, 0, side, side); pen.drawImage(renderer.domElement, 0, 0, side, side);
-    await fetch('/made/' + model, { method: 'POST', body: await new Promise((done) => small.toBlob(done, 'image/webp', 0.88)) });
+    camera.position.set(mid.x, mid.y, mid.z + 10);
+    for (const { tint } of colors) {
+      paint(tint); renderer.render(scene, camera);
+      pen.clearRect(0, 0, side, side); pen.drawImage(renderer.domElement, 0, 0, side, side);
+      await fetch('/made/' + model + '-' + tint.slice(1), { method: 'POST', body: await new Promise((done) => small.toBlob(done, 'image/webp', 0.88)) });
+    }
     scene.remove(worn);
   }
   await fetch('/done', { method: 'POST' });
@@ -63,6 +66,7 @@ try {
 </script>`;
 
 const pictures = join(out, 'Pictures'), profile = mkdtempSync(join(tmpdir(), 'fitting-'));
+rmSync(pictures, { recursive: true, force: true });
 mkdirSync(pictures, { recursive: true });
 const types = { js: 'text/javascript', wasm: 'application/wasm' };
 let browser;
