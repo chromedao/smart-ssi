@@ -16,6 +16,15 @@ final class ChromeFigure {
     /// Where the player's finger is, seen from the Chrome's face (yaw, pitch), or nil.
     var finger: SIMD2<Float>?
     var calmBody = false
+    /// How far the phone leans (radians, right edge low), how far there is to go, and whether it is seen from too close to fall.
+    var side: Float = 0, reach: Float = 0.25, steady = false
+    private(set) var balance = Balance()
+    private(set) var nerves = Nerves()
+    enum Feel { case slipped, landed, tickled, tapped(Zone), cross }
+    var onFeel: ((Feel) -> Void)?
+    private var giggled: Float = 0
+    /// Hip to knee, knee to ankle.
+    private var thigh: Float = 0.35, shin: Float = 0.35
 
     private var face = Face()
     private var eyes = Eyes()
@@ -130,6 +139,8 @@ final class ChromeFigure {
         }
         kit = next
         guard let next else { return }
+        balance = Balance()
+        nerves.rest()
         carriage.addChild(next.ground)
         next.ground.position = hips - (GearBook.shared?.rest ?? hips)
         next.ground.position.y = 0
@@ -145,7 +156,7 @@ final class ChromeFigure {
     private func findLimbs() {
         guard let part = neck?.part else { return }
         let names = part.model.jointNames
-        let wanted: Set = ["Pelvis", "Torso", "Arm_L", "Arm_R", "Forearm_L", "Forearm_R", "Hand_L", "Hand_R", "Thigh_L", "Thigh_R", "Shin_L", "Shin_R"]
+        let wanted: Set = ["Pelvis", "Torso", "Arm_L", "Arm_R", "Forearm_L", "Forearm_R", "Hand_L", "Hand_R", "Thigh_L", "Thigh_R", "Shin_L", "Shin_R", "Foot_L", "Foot_R", "Head"]
         for name in names {
             let leaf = name.split(separator: "/").last.map(String.init) ?? name
             guard wanted.contains(leaf) else { continue }
@@ -162,6 +173,36 @@ final class ChromeFigure {
                 hips = [here.columns.3.x, here.columns.3.y, here.columns.3.z]
             }
         }
+        if let hip = place("Thigh_L"), let knee = place("Shin_L"), let ankle = place("Foot_L") {
+            (thigh, shin) = (simd_distance(hip, knee), simd_distance(knee, ankle))
+        }
+    }
+
+    /// Where a joint is now, on the stage.
+    private func place(_ name: String) -> SIMD3<Float>? {
+        guard let part = neck?.part, let limb = limbs.first(where: { $0.name == name }) else { return nil }
+        let at = limb.path.reduce(matrix_identity_float4x4) { $0 * part.transforms[$1].matrix }.columns.3
+        return part.model.convert(position: [at.x, at.y, at.z], to: nil)
+    }
+
+    /// What a finger touches there: `x` and `y` in metres, on the stage.
+    func zone(at finger: SIMD2<Float>) -> Zone? {
+        func far(_ a: SIMD3<Float>?, _ b: SIMD3<Float>?) -> Float {
+            guard let a, let b else { return .infinity }
+            let from = SIMD2(a.x, a.y), way = SIMD2(b.x, b.y) - from
+            let t = min(1, max(0, simd_dot(finger - from, way) / max(1e-5, simd_length_squared(way))))
+            return simd_distance(finger, from + way * t)
+        }
+        if simd_distance(finger, SIMD2(headCentre.x, headCentre.y)) < 0.36 { return .head }
+        // What is under the finger, each with its own thickness.
+        let found: [(Zone, Float)] = [
+            (.belly, far(place("Pelvis"), place("Head")) - 0.17),
+            (.hand(left: true), far(place("Forearm_L"), place("Hand_L")) - 0.12), (.hand(left: false), far(place("Forearm_R"), place("Hand_R")) - 0.12),
+            (.leg(left: true), min(far(place("Thigh_L"), place("Shin_L")), far(place("Shin_L"), place("Foot_L"))) - 0.12),
+            (.leg(left: false), min(far(place("Thigh_R"), place("Shin_R")), far(place("Shin_R"), place("Foot_R"))) - 0.12),
+        ]
+        guard let best = found.min(by: { $0.1 < $1.1 }), best.1 < 0 else { return nil }
+        return best.0
     }
 
     /// The suit and its cloth go where the joints went.
@@ -181,7 +222,9 @@ final class ChromeFigure {
             carriage.transform = .identity
             return
         }
-        let turn = simd_quatf(angle: kit.tilt.y, axis: [0, 0, 1]) * simd_quatf(angle: kit.tilt.x, axis: [1, 0, 0])
+        // It flies where the phone leans.
+        let bank = kit.gear == .wingsuit ? -balance.lean * 1.6 * kit.hold : 0
+        let turn = simd_quatf(angle: kit.tilt.y + bank, axis: [0, 0, 1]) * simd_quatf(angle: kit.tilt.x, axis: [1, 0, 0])
         // Wings turn about the hips, wheels about the ground.
         let pivot: SIMD3<Float> = kit.gear == .wingsuit ? hips : .zero
         carriage.orientation = turn
@@ -371,6 +414,64 @@ final class ChromeFigure {
         if !calmBody, kit == nil { hop = 0 }
     }
 
+    /// Tapped somewhere on its body.
+    func tap(_ zone: Zone) {
+        guard kit == nil else { return poke() }
+        guard calmBody || !nerves.tap(zone) else {
+            face.react(.cross, for: 2)
+            onFeel?(.cross)
+            return
+        }
+        switch zone {
+        case .head: face.react([.surprise, .wink, .grin].randomElement()!, for: 0.7)
+        case .belly: face.react([.ouch, .laugh].randomElement()!, for: 0.8)
+        case .hand: face.react(.grin, for: 2)
+        case .leg: face.react(.surprise, for: 0.9)
+        }
+        onFeel?(.tapped(zone))
+    }
+
+    /// Rubbed there: a stroke on the head, a tickle anywhere else.
+    func rub(_ zone: Zone, at x: Float) {
+        if calmBody || kit != nil { return face.react(zone == .head ? .bliss : .laugh, for: 0.5) }
+        nerves.rub(zone, from: min(1, max(-1, (x - root.position.x) / 0.18)))
+    }
+
+    /// Spun round and round, or shaken with the phone.
+    func whirled() { if !calmBody, kit == nil { nerves.spin(0.9) } }
+    func shaken(_ force: Float) { if !calmBody, kit == nil { nerves.shake(force) } }
+
+    /// On its feet and calm, at once.
+    func compose() { (balance, side) = (Balance(), 0); nerves.rest() }
+
+    /// The mood that goes with what the body feels.
+    private func feel(_ dt: Float) {
+        // On wheels or in the air it only leans.
+        let lean = calmBody ? 0 : kit == nil ? side : min(0.5, max(-0.5, side))
+        let event = balance.step(dt, side: lean, reach: kit == nil ? reach : 0, steady: steady)
+        if nerves.tickle > 0.3 {
+            face.react(.giggle, for: 0.4)
+            giggled += dt
+            if giggled > 0.13 { giggled = 0; onFeel?(.tickled) }
+        } else if nerves.bliss > 0.3 { face.react(.bliss, for: 0.35) }
+        else if nerves.dizzy > 0.25, !balance.busy { face.react(.dizzy, for: 0.3) }
+        else if kit == nil, balance.panic > 0.55 { face.react(.surprise, for: 0.3) }
+        var fell = event
+        // Laughing too long, or shaken too much, its legs give way.
+        if !steady, nerves.laughing > Nerves.helpless || nerves.dizzy > 0.98 {
+            fell = balance.topple(balance.lean < 0 ? -1 : 1) ?? event
+            nerves.collapse()
+        }
+        switch fell {
+        case .slipped: onFeel?(.slipped)
+        case .landed:
+            if nerves.tickle < 0.3 { face.react(.ouch, for: 0.9) }
+            onFeel?(.landed)
+        case .up: face.react([.smirk, .laugh, .proud].randomElement()!, for: 1.5)
+        case nil: break
+        }
+    }
+
     #if DEBUG
     func wear(_ expression: Expression) { face.react(expression, for: 60) }
     #endif
@@ -388,6 +489,8 @@ final class ChromeFigure {
         want.x = min(0.62, max(-0.62, want.x))
         want.y = min(0.3, max(-0.35, want.y))
         look += (want - look) * (1 - exp(-(finger == nil ? 3.2 : 7) * dt))
+        feel(dt)
+        let felt = nerves.step(dt), sit = balance.sit, panic = balance.panic, stride = balance.stride
         face.step(dt, facing: facing, touched: finger != nil)
         eyes.step(dt, focus: want - look, held: finger != nil)
         if hop >= 0 {
@@ -404,24 +507,40 @@ final class ChromeFigure {
         // A startle: up through the shoulders and back down, no more than the feet can hold.
         let jolt = hop < 0 ? 0 : sin(hop * .pi) * exp(-2 * hop)
 
+        // On its bottom the legs lie ahead; half-way there the knees fold.
+        let buckle = sin(sit * .pi), squat = felt.squat * (1 - sit)
+        let thighs = -(squat + 1.42 * sit + 0.75 * buckle), knees = 2 * squat + 1.6 * buckle
+        // The hips come down as far as the legs let them, and back so that they stay over the feet.
+        let drop = thigh * (1 - cos(thighs)) + shin * (1 - cos(thighs + knees))
+        let back = (thigh * sin(-thighs) + shin * sin(-thighs - knees)) * 0.6
+        let upright = cos(away)
+
         kit?.step(dt, calm: calmBody)
         let free = kit?.free ?? (head: 1, chest: 1)
         for part in parts {
-            pose(part, "Pelvis", turn(0, drift * 0.02, -lean * 0.8), shift: [lean * 0.76, 0, 0])
+            pose(part, "Pelvis", turn(0, drift * 0.02, -lean * 0.8), shift: [lean * 0.76, -drop, -back])
             for side in ["_L", "_R"] {
                 let s: Float = side == "_L" ? 1 : -1
                 // The pelvis slides over the ankles: the legs lean back against it and the soles stay flat.
-                pose(part, "Thigh" + side, turn(0, -drift * 0.02, lean * 0.8 - lean))
-                pose(part, "Foot" + side, turn(0, 0, lean))
-                // Straight, unless the gear bends them.
-                pose(part, "Shin" + side, .identity)
-                pose(part, "KneeHelp" + side, .identity)
+                let i = side == "_L" ? 0 : 1
+                // Little steps on the way to the low side.
+                let lift = (felt.leg[i] + panic * 0.5 * max(0, s * sin(stride))) * (1 - sit)
+                pose(part, "Thigh" + side, turn(thighs - lift * 0.95, -drift * 0.02, lean * 0.8 - lean + s * 0.13 * sit))
+                pose(part, "Foot" + side, turn((-thighs - knees) * (1 - sit) + lift * 0.2, 0, lean))
+                // Straight, unless something bends them.
+                let knee = turn(knees + lift * 1.6, 0, 0)
+                pose(part, "Shin" + side, knee)
+                pose(part, "KneeHelp" + side, simd_slerp(.identity, knee, 0.5))
                 let swing = sin(seconds * 0.62 - 0.7 + s * 0.35) * lively
-                let arm = turn(-0.05 + 0.018 * swing + 0.012 * breath, 0, s * (0.012 * breath - 0.15 + 0.32 * jolt) + lean * 0.6)
+                // They beat the air to hold on, and catch the floor behind.
+                let beat = panic * (0.85 + 0.4 * sin(stride * 1.4 + s))
+                let ahead = -0.05 + 0.018 * swing + 0.012 * breath + felt.armAhead[i] + panic * 0.45 * sin(stride * 1.4 + s * 1.4) + 0.62 * sit
+                let out = 0.012 * breath - 0.15 + 0.32 * jolt + felt.armOut[i] + beat + 0.42 * sit
+                let arm = turn(ahead, s * felt.armTwist[i], s * out + lean * 0.6)
                 pose(part, "Arm" + side, arm)
                 pose(part, "ShoulderHelp" + side, simd_slerp(.identity, arm, 0.5))
-                pose(part, "Clavicle" + side, turn(0, 0, s * (0.018 * breath + 0.16 * jolt)))
-                let forearm = turn(-0.2 - 0.02 * swing - 0.5 * jolt, 0, 0)
+                pose(part, "Clavicle" + side, turn(0, 0, s * (0.018 * breath + 0.16 * jolt + felt.shrug + 0.1 * panic)))
+                let forearm = turn(min(0, -0.2 - 0.02 * swing - 0.5 * jolt + felt.elbow[i] - 0.3 * panic + 0.2 * sit), 0, 0)
                 pose(part, "Forearm" + side, forearm)
                 pose(part, "ForearmUpper" + side, forearm)
                 pose(part, "ForearmMid" + side, forearm)
@@ -432,10 +551,10 @@ final class ChromeFigure {
                 // Toward the nose the white bulges: the iris comes forward with it.
                 pose(part, "Pupil" + side, turn(eyes.pitch, 0, 0), shift: [0, 0, 0.03 * max(0, -s * eyes.yaw)])
             }
-            pose(part, "Torso", turn(-0.012 * breath - 0.05 * jolt, look.x * 0.14 - drift * 0.02, lean * 0.5),
+            pose(part, "Torso", turn(-0.012 * breath - 0.05 * jolt + felt.torso.x - 0.2 * sit, look.x * 0.14 - drift * 0.02 + felt.torso.y, lean * 0.5 + felt.torso.z + balance.lean * 0.4 * upright),
                  gaze: turn(-0.012 * breath * free.chest, look.x * 0.14 * free.chest, 0))
             pose(part, "Neck", turn(0.006 * breath + look.y * 0.35, look.x * 0.36, 0), gaze: turn(look.y * 0.35 * free.head, look.x * 0.36 * free.head, 0))
-            let head = turn(look.y * 0.65 + face[.Nod], look.x * 0.5, -face[.Tilt] + sway * 0.012)
+            let head = turn(look.y * 0.65 + face[.Nod] + felt.head.x + 0.1 * sit, look.x * 0.5 + felt.head.y, -face[.Tilt] + sway * 0.012 + felt.head.z + balance.lean * 0.7 * upright)
             pose(part, "Head", head, gaze: simd_slerp(.identity, head, free.head))
             if kit != nil || gripping { for digit in Stance.digits { pose(part, digit, .identity) } }
             part.model.jointTransforms = part.transforms
@@ -459,7 +578,10 @@ final class ChromeFigure {
                 whirl = 2 * .pi * s - 0.35 * sin(.pi * min(1, t * 4)) * (t < 0.25 ? 1 : 0)
             }
         }
-        root.orientation = simd_quatf(angle: spin + whirl, axis: [0, 1, 0])
+        // The whole of it tips toward the low side, about its feet.
+        let tip = kit == nil ? felt.roll - balance.lean : kit?.gear == .bicycle ? -balance.lean * 0.4 : 0
+        root.orientation = simd_quatf(angle: tip, axis: [0, 0, 1]) * simd_quatf(angle: spin + whirl, axis: [0, 1, 0])
+        root.position.x = balance.slide
     }
 
     /// How far an eye is closed, 0 to 1: its own wink, and the blink of both.

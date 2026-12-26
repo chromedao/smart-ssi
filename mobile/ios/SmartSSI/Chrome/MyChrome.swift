@@ -65,6 +65,7 @@ struct MyChromeTab: View {
             .accessibilityElement()
             .accessibilityLabel("My Chrome, a living 3D character")
             .accessibilityAction(named: "Say hello") { stage.poke() }
+            .accessibilityAction(named: "Tickle") { stage.tickle() }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -78,6 +79,11 @@ struct MyChromeTab: View {
                             .font(.largeTitle.monospaced().bold()).lineLimit(1).minimumScaleFactor(0.6)
                             .foregroundStyle(backdrop.ink)
                             .allowsHitTesting(false)
+                        // Until the player has found out.
+                        if stage.ready, !stage.played, !reduceMotion {
+                            Text("Tilt the phone. Tickle me.").font(.footnote.monospaced()).foregroundStyle(backdrop.ink.opacity(0.75))
+                                .allowsHitTesting(false).transition(.opacity)
+                        }
                     }
                     // Face to face, the hair takes that place.
                     .opacity(stage.close || trying ? 0 : 1)
@@ -135,6 +141,8 @@ struct MyChromeTab: View {
             .animation(.snappy(duration: 0.35), value: account.player)
             .animation(.snappy(duration: 0.25), value: account.notice)
             .animation(.snappy(duration: 0.35), value: trying)
+            .animation(.easeOut(duration: 0.5), value: stage.played)
+            .animation(.easeOut(duration: 0.5), value: stage.ready)
         }
         .onChange(of: backdrop.bright, initial: true) { _, now in bright = now }
         .task { await account.refresh(); await News.shared.renew(for: account) }
@@ -150,6 +158,7 @@ struct MyChromeTab: View {
             show(nil)
         }
         #if DEBUG
+        .onChange(of: stage.ready) { if let name = UserDefaults.standard.string(forKey: "act") { Task { try? await Task.sleep(for: .seconds(1.5)); await stage.act(name) } } }
         // Development: `-fit cap` at launch opens the fitting room with something on.
         .onChange(of: stage.ready) {
             guard let model = UserDefaults.standard.string(forKey: "fit") else { return }
@@ -181,6 +190,7 @@ struct MyChromeTab: View {
         .onChange(of: stage.dressed) { stage.figure?.calmBody = reduceMotion }
         .sensoryFeedback(.impact(flexibility: .soft), trigger: stage.pokes)
         .onAppear { stage.figure?.calmBody = reduceMotion }
+        .onChange(of: front && scene == .active && !reduceMotion, initial: true) { _, on in stage.hold(on) }
         .onChange(of: reduceMotion) { _, calm in stage.figure?.calmBody = calm }
         .onChange(of: stage.ready) { stage.figure?.calmBody = reduceMotion }
     }
@@ -350,6 +360,30 @@ final class ChromeStage: ObservableObject, StageSet {
     @Published private(set) var ready = false
     @Published private(set) var failed = false
     @Published private(set) var pokes = 0
+    /// The player found out that it feels the phone.
+    @Published private(set) var played = UserDefaults.standard.bool(forKey: "played")
+    private let grip = Grip(), touch = Touch()
+    private var rub = Rub(), rubbing = false
+    /// How much it was turned lately, radians, and how much wider the camera looks when it goes to the side.
+    private var turned: Float = 0, wide: Float = 0
+
+    /// Whether the phone's movements reach it.
+    func hold(_ on: Bool) {
+        grip.run(on)
+        if !on { figure?.compose() }
+    }
+
+    private func know() {
+        guard !played else { return }
+        played = true
+        UserDefaults.standard.set(true, forKey: "played")
+    }
+
+    /// Fingers on the glass, in metres on the stage.
+    private func spot(_ point: CGPoint, in size: CGSize) -> SIMD2<Float> {
+        let metre = seen.tall / Float(max(1, size.height))
+        return [Float(point.x - size.width / 2) * metre, seen.middle - Float(point.y - size.height / 2) * metre]
+    }
     @Published private(set) var fps = 0
     @Published private(set) var lowest = 0
     @Published var measuring = UserDefaults.standard.bool(forKey: "fps") {
@@ -410,10 +444,10 @@ final class ChromeStage: ObservableObject, StageSet {
     }
 
     /// Facing whoever looks at the card, with a smile.
-    func face() {
+    func face(quietly: Bool = false) {
         spinSpeed = 0
         if let figure { spinGoal = (figure.spin / (2 * .pi)).rounded() * 2 * .pi }
-        figure?.greet()
+        if !quietly { figure?.greet() }
     }
 
     func leaveCard() { (card, lean, dragging) = (false, .zero, false) }
@@ -460,6 +494,10 @@ final class ChromeStage: ObservableObject, StageSet {
             let chrome = try await ChromeFigure()
             await warm
             set.addChild(chrome.root)
+            chrome.onFeel = { [weak self] feel in
+                self?.touch.play(feel)
+                self?.know()
+            }
             try await light(chrome)
             camera.camera.fieldOfViewInDegrees = Self.fov
             camera.camera.fieldOfViewOrientation = .vertical
@@ -626,7 +664,21 @@ final class ChromeStage: ObservableObject, StageSet {
         near += (nearGoal - near) * (1 - exp(-7 * dt))
         tilt += (tiltGoal - tilt) * (1 - exp(-6 * dt))
         raised += ((fitting ? 1 : 0) - raised) * (1 - exp(-7 * dt))
+        // On its card it stands still.
+        figure.side = card ? 0 : grip.side
+        figure.steady = fitting || nearGoal > 0.3
+        if !card {
+            let force = grip.jolt()
+            if force > 0 { figure.shaken(force) }
+        }
+        if !dragging { turned += abs(spinSpeed) * dt }
+        turned *= exp(-dt / 2.6)
+        if turned > 10, abs(spinSpeed) < 2, !dragging { turned = 0; figure.whirled() }
+        let gone = min(1, abs(figure.balance.slide) / 0.16)
+        wide += (gone - wide) * (1 - exp(-3.5 * dt))
         figure.step(dt)
+        feet?.position.x = figure.balance.slide
+        feet?.scale = .init(repeating: 1 + 0.2 * figure.balance.sit)
         frame(figure.height)
         let riding = figure.kit?.gear == .bicycle, airborne = figure.kit?.gear == .wingsuit ? figure.kit?.hold ?? 0 : 0
         if wheels?.isEnabled != riding {
@@ -698,6 +750,11 @@ final class ChromeStage: ObservableObject, StageSet {
             whole += (need - whole) * room
             centre += (shot.z - ((below - above) / 2 / points - 0.035 * raised) * need - centre) * room
         }
+        // Room for it to stumble; the floor stays where it was.
+        let more = whole * 0.16 * wide
+        whole += more
+        centre += more * 0.27 - 0.13 * (figure?.balance.sit ?? 0)
+        figure?.reach = whole * aspect / 2 * 0.42
         let close = max(0.62, 0.56 / aspect)
         let tall = whole + (close - whole) * near
         let middle = centre + (height * 0.80 + (figure?.kit?.lift ?? 0) - centre) * near - raised * tall * 0.035
@@ -712,6 +769,40 @@ final class ChromeStage: ObservableObject, StageSet {
         pokes += 1
     }
 
+    /// A second and a half of tickles, for whoever cannot rub the glass.
+    func tickle() {
+        Task {
+            for _ in 0..<15 { figure?.rub(.belly, at: figure?.root.position.x ?? 0); try? await Task.sleep(for: .milliseconds(100)) }
+        }
+    }
+
+    #if DEBUG
+    /// Development: `-act tilt|fall|tickle|helpless|pet|nose|belly|hand|leg|shake|spin|cross|demo` at launch.
+    func act(_ name: String) async {
+        func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+        func rub(_ zone: Zone, _ seconds: Double, at x: Float) async {
+            for _ in 0..<Int(seconds * 20) { figure?.rub(zone, at: (figure?.root.position.x ?? 0) + x); await wait(0.05) }
+        }
+        switch name {
+        case "tilt": grip.held = 0.42; await wait(1.8); grip.held = -0.42; await wait(2); grip.held = 0
+        case "fall": grip.held = 0.95; await wait(2.4); grip.held = 0
+        case "tickle": await rub(.belly, 2.4, at: 0.1)
+        case "helpless": await rub(.belly, 4.6, at: 0.1)
+        case "pet": await rub(.head, 2.6, at: 0.15)
+        case "nose": figure?.tap(.head)
+        case "belly": figure?.tap(.belly)
+        case "hand": figure?.tap(.hand(left: true))
+        case "leg": figure?.tap(.leg(left: false))
+        case "shake": for _ in 0..<26 { figure?.shaken(2); await wait(0.05) }
+        case "spin": figure?.whirled()
+        case "cross": for _ in 0..<7 { figure?.tap(.head); await wait(0.2) }
+        case "demo":
+            for (one, rest) in [("tilt", 1.2), ("fall", 2.6), ("tickle", 1.2), ("pet", 1.2), ("nose", 1.2), ("belly", 1.4), ("hand", 2.4), ("leg", 1.4), ("shake", 4), ("helpless", 3)] { await act(one); await wait(rest) }
+        default: break
+        }
+    }
+    #endif
+
     func drag(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { [weak self] value in
@@ -719,12 +810,23 @@ final class ChromeStage: ObservableObject, StageSet {
                 if !self.dragging {
                     self.dragging = true
                     self.dragged = .zero
+                    self.rubbing = false
+                    self.rub.start([Float(value.startLocation.x), Float(value.startLocation.y)])
                     self.spinSpeed = 0
                     self.spinGoal = nil
                 }
                 let moved = Float(value.translation.width - self.dragged.width)
                 self.dragged = value.translation
-                figure.spin += moved * 0.011
+                let here = self.spot(value.location, in: size)
+                if self.rub.move([Float(value.location.x), Float(value.location.y)], at: value.time.timeIntervalSinceReferenceDate), let zone = figure.zone(at: here) {
+                    self.rubbing = true
+                    figure.rub(zone, at: here.x)
+                }
+                // Tickled, it is not turned.
+                if !self.rubbing {
+                    figure.spin += moved * 0.011
+                    self.turned += abs(moved) * 0.011
+                }
                 self.tiltGoal = min(0.3, max(-0.04, self.tiltGoal + Float(value.velocity.height) * 0.00001))
                 let face = 0.27 + 0.1 * CGFloat(self.near)
                 figure.finger = [Float(value.location.x / size.width - 0.5) * 1.1, Float(value.location.y / size.height - face) * 0.8]
@@ -734,7 +836,10 @@ final class ChromeStage: ObservableObject, StageSet {
                 self.dragging = false
                 self.figure?.finger = nil
                 if hypot(value.translation.width, value.translation.height) < 8 {
-                    self.poke()
+                    if let zone = self.figure?.zone(at: self.spot(value.location, in: size)) { self.figure?.tap(zone) } else { self.poke() }
+                } else if self.rubbing {
+                    // It turns back to whoever tickles it.
+                    if self.figure?.kit == nil { self.face(quietly: true) }
                 } else {
                     self.spinSpeed = min(9, max(-9, Float(value.velocity.width) * 0.011))
                 }

@@ -15,6 +15,8 @@ enum Muscle: Int, CaseIterable {
 
 enum Expression: String, CaseIterable {
     case calm, smile, grin, laugh, smirk, wink, proud, curious, surprise, focus, sleepy
+    /// In the player's hand only.
+    case giggle, bliss, dizzy, ouch, cross
 
     fileprivate var look: [Muscle: Float] {
         switch self {
@@ -28,6 +30,11 @@ enum Expression: String, CaseIterable {
         case .curious: [.Straight: 0.9, .CornerL: 0.3, .BrowUpL: 1, .BrowDownR: 0.45, .LidUp: 0.25, .LidR: 0.08, .Tilt: 0.1, .Nod: 0.03]
         case .surprise: [.Oh: 0.9, .Open: 0.9, .BrowUpR: 1, .BrowUpL: 1, .LidUp: 1, .Nod: -0.05]
         case .focus: [.Straight: 1, .CornerR: -0.1, .CornerL: -0.1, .BrowDownR: 0.7, .BrowDownL: 0.7, .BrowAngryR: 0.25, .BrowAngryL: 0.25, .LidR: 0.2, .LidL: 0.2, .Nod: 0.05]
+        case .giggle: [.CornerR: 0.9, .CornerL: 0.9, .Cheeks: 1, .Open: 0.9, .BrowUpR: 0.8, .BrowUpL: 0.8, .LidR: 0.72, .LidL: 0.72, .Nod: -0.06]
+        case .bliss: [.Straight: 0.9, .CornerR: 0.9, .CornerL: 0.9, .Cheeks: 0.9, .BrowUpR: 0.5, .BrowUpL: 0.5, .LidR: 1, .LidL: 1]
+        case .dizzy: [.Straight: 0.2, .Oh: 0.35, .Open: 0.25, .BrowSadR: 0.7, .BrowSadL: 0.7, .BrowUpR: 0.6, .LidR: 0.5, .LidL: 0.2]
+        case .ouch: [.Straight: 0.1, .CornerR: -0.35, .CornerL: -0.35, .Cheeks: 0.8, .BrowSadR: 0.8, .BrowSadL: 0.8, .BrowDownR: 0.4, .BrowDownL: 0.4, .LidR: 0.8, .LidL: 0.8]
+        case .cross: [.Straight: 1, .CornerR: -0.4, .CornerL: -0.4, .BrowDownR: 1, .BrowDownL: 1, .BrowAngryR: 0.9, .BrowAngryL: 0.9, .LidAngry: 0.7, .LidR: 0.15, .LidL: 0.15, .Nod: 0.05]
         case .sleepy: [.Straight: 0.95, .LidR: 0.42, .LidL: 0.42, .BrowUpR: 0.2, .BrowUpL: 0.2, .Nod: 0.06]
         }
     }
@@ -35,7 +42,7 @@ enum Expression: String, CaseIterable {
     /// Quick to startle, slow to settle: the springs' stiffness (1/s).
     fileprivate var rate: Float {
         switch self {
-        case .surprise: 22
+        case .surprise, .ouch: 22
         case .wink: 20
         case .calm: 7
         case .sleepy: 3
