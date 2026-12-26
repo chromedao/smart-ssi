@@ -22,7 +22,7 @@ struct MyChromeTab: View {
     private func room(_ open: Bool) {
         trying = open
         stage.fitting = open
-        if open { Task { await Wardrobe.open() } } else { fitting = Fitting() }
+        if open { Task { await Wardrobe.open(); await Garage.open() } } else { fitting = Fitting() }
     }
 
     var body: some View {
@@ -35,8 +35,10 @@ struct MyChromeTab: View {
                 .animation(.easeOut(duration: 0.5), value: stage.ready)
                 .gesture(stage.drag(in: box.size))
                 .simultaneousGesture(stage.pinch)
-                .onAppear { stage.aspect = Float(box.size.width / max(1, box.size.height)) }
-                .onChange(of: box.size) { _, size in stage.aspect = Float(size.width / max(1, size.height)) }
+                .onChange(of: box.size, initial: true) { _, size in
+                    stage.aspect = Float(size.width / max(1, size.height))
+                    stage.points = Float(max(1, size.height))
+                }
             }
             .ignoresSafeArea()
             .accessibilityElement()
@@ -57,8 +59,8 @@ struct MyChromeTab: View {
                             .allowsHitTesting(false)
                     }
                     // Face to face, the hair takes that place.
-                    .opacity(stage.close ? 0 : 1)
-                    .animation(.easeOut(duration: 0.25), value: stage.close)
+                    .opacity(stage.close || trying ? 0 : 1)
+                    .animation(.easeOut(duration: 0.25), value: stage.close || trying)
                     Spacer(minLength: 12)
                     VStack(alignment: .trailing, spacing: 12) {
                         // Trying on, the whole width is for the hat.
@@ -86,7 +88,7 @@ struct MyChromeTab: View {
                 }
                 Spacer()
                 if trying {
-                    FittingRoom(account: account, fitting: $fitting, own: own, ink: backdrop.ink, ring: backdrop.ring) { room(false) }
+                    FittingRoom(account: account, fitting: $fitting, own: own, ink: backdrop.ink, ring: backdrop.ring, whole: { stage.whole = $0 }) { room(false) }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else {
                     Foot(account: account, backdrop: backdrop)
@@ -105,11 +107,24 @@ struct MyChromeTab: View {
         .onDisappear { stage.asleep = true }
         .onChange(of: scene) { _, now in if now == .active { Task { await account.refresh(); await News.shared.renew(for: account) } } }
         .onChange(of: fitting.dress(own), initial: true) { _, look in stage.wear(look) }
+        .onChange(of: fitting.gear) { _, gear in stage.take(gear) }
         #if DEBUG
         // Development: `-fit cap` at launch opens the fitting room with something on.
         .onChange(of: stage.ready) {
             guard let model = UserDefaults.standard.string(forKey: "fit") else { return }
             room(true)
+            if let gear = Gear(rawValue: model) { fitting.gear = gear }
+            if let turn = UserDefaults.standard.string(forKey: "turn").flatMap(Float.init) { Task { try? await Task.sleep(for: .seconds(2.5)); stage.figure?.spin = turn } }
+            // `-fit gears`: on foot, wings, wheels, wings, on foot, with a hat half-way.
+            if model == "gears" {
+                Task {
+                    for gear in [Gear.wingsuit, .bicycle, .wingsuit, nil] {
+                        try? await Task.sleep(for: .seconds(3))
+                        fitting.gear = gear
+                        if gear == .bicycle { fitting.picks[.head] = .wears(model: "cap", tint: "#ffffff") }
+                    }
+                }
+            }
             // `-fit all`: one after the other.
             if model == "all" {
                 Task {
@@ -302,11 +317,36 @@ final class ChromeStage: ObservableObject, StageSet {
     var fitting = false {
         didSet {
             guard fitting != oldValue else { return }
+            whole = false
             if fitting { (nearBefore, nearGoal) = (nearGoal, 0.55) } else { nearGoal = nearBefore }
         }
     }
+    /// In the fitting room, from head to toe: what it wears there is bigger than a hat.
+    var whole = false {
+        didSet { if fitting, whole != oldValue { nearGoal = whole ? 0 : 0.55 } }
+    }
+    /// How far the camera has made room above the shelves, and for what: how tall, how wide, its middle (metres).
+    private var room: Float = 0, shot = ChromeStage.standing
+    private static let standing = SIMD3<Float>(1.94, 1.08, 0.95)
+    /// Where the turntable goes by itself.
+    private var spinGoal: Float?
+
+    func take(_ gear: Gear?) {
+        spinSpeed = 0
+        // The short way round.
+        if let figure {
+            let want = gear?.spin ?? 0
+            spinGoal = want + ((figure.spin - want) / (2 * .pi)).rounded() * 2 * .pi
+        }
+        Task { await figure?.take(gear) }
+    }
+    private var feet: Entity?, wheels: Entity?
     private var nearBefore: Float = 0, raised: Float = 0
     var aspect: Float = 0.46
+    /// The height of the screen, in points.
+    var points: Float = 874
+    /// What the clock and the shelves cover of it, trying things on.
+    private static let above: Float = 68, below: Float = 312
 
     let camera = PerspectiveCamera()
     private static let fov: Float = 24
@@ -393,6 +433,12 @@ final class ChromeStage: ObservableObject, StageSet {
         set.addChild(sky)
         receive(chrome.root, sky)
         chrome.onNewPart = { [weak self] part in self?.receive(part, sky) }
+        // Polished metal is what it reflects: the gear has a brighter room round it.
+        let hall = Entity()
+        let walls = try await EnvironmentResource(equirectangular: Studio.hall(), withName: "hall")
+        hall.components.set(ImageBasedLightComponent(source: .single(walls), intensityExponent: 0.7))
+        set.addChild(hall)
+        chrome.onNewGear = { [weak self] gear in self?.receive(gear, hall) }
 
         // The floor is only its shadow: the Chrome stands in the backdrop.
         var pool = UnlitMaterial()
@@ -401,6 +447,14 @@ final class ChromeStage: ObservableObject, StageSet {
         let floor = ModelEntity(mesh: .generatePlane(width: 1.5, depth: 1.1), materials: [pool])
         floor.position = [0, 0.001, 0.02]
         set.addChild(floor)
+        feet = floor
+        // The bicycle's own, which turns with it.
+        pool.color = .init(tint: .white, texture: .init(try await TextureResource(image: Studio.tracks(), options: .init(semantic: .color))))
+        let tracks = ModelEntity(mesh: .generatePlane(width: 0.9, depth: 2.2), materials: [pool])
+        tracks.position = [0, 0.001, 0]
+        tracks.isEnabled = false
+        chrome.root.addChild(tracks)
+        wheels = tracks
     }
 
     private func receive(_ entity: Entity, _ sky: Entity) {
@@ -413,12 +467,32 @@ final class ChromeStage: ObservableObject, StageSet {
         if !dragging {
             figure.spin += spinSpeed * dt
             spinSpeed *= exp(-3.2 * dt)
+            if let goal = spinGoal {
+                figure.spin += (goal - figure.spin) * (1 - exp(-4 * dt))
+                if abs(goal - figure.spin) < 0.002 { spinGoal = nil }
+            }
         }
+        // The gear on its way out still needs its room.
+        let gear = figure.wantedGear ?? figure.kit?.gear
+        func box(_ gear: Gear?) -> SIMD3<Float> { gear.map { [$0.tall, $0.width, $0.middle] } ?? Self.standing }
+        var wants = box(gear)
+        if let old = figure.kit?.gear, old != gear { wants = simd_max(wants, box(old)) }
+        room += ((gear != nil || (fitting && whole) ? 1 : 0) - room) * (1 - exp(-4.5 * dt))
+        shot = room < 0.02 ? wants : shot + (wants - shot) * (1 - exp(-4.5 * dt))
         near += (nearGoal - near) * (1 - exp(-7 * dt))
         tilt += (tiltGoal - tilt) * (1 - exp(-6 * dt))
         raised += ((fitting ? 1 : 0) - raised) * (1 - exp(-7 * dt))
         figure.step(dt)
         frame(figure.height)
+        let riding = figure.kit?.gear == .bicycle, airborne = figure.kit?.gear == .wingsuit ? figure.kit?.hold ?? 0 : 0
+        if wheels?.isEnabled != riding {
+            wheels?.isEnabled = riding
+            feet?.isEnabled = !riding
+        }
+        if faded != airborne {
+            faded = airborne
+            feet?.components.set(OpacityComponent(opacity: 1 - 0.55 * airborne))
+        }
         guard measuring else { return }
         frames += 1
         counted += dt
@@ -429,12 +503,22 @@ final class ChromeStage: ObservableObject, StageSet {
         }
     }
 
+    private var faded: Float = 0
+
     private func frame(_ height: Float) {
         // Tall enough for the body, wide enough for the arms and the ears.
         let half = tan(Self.fov * .pi / 360)
-        let whole = max(height * 1.75, 1.08 / aspect), close = max(0.62, 0.56 / aspect)
+        var whole = max(height * 1.75, 1.08 / aspect), centre = height * 0.513
+        if room > 0.001 {
+            // Between the clock and the shelves, on any phone.
+            let clear = max(0.3, 1 - (Self.above + Self.below) / points)
+            let need = max(shot.x / clear, shot.y / aspect)
+            whole += (need - whole) * room
+            centre += (shot.z - ((Self.below - Self.above) / 2 / points - 0.035) * need - centre) * room
+        }
+        let close = max(0.62, 0.56 / aspect)
         let tall = whole + (close - whole) * near
-        let middle = height * (0.513 + (0.80 - 0.513) * near) - raised * tall * 0.035
+        let middle = centre + (height * 0.80 + (figure?.kit?.lift ?? 0) - centre) * near - raised * tall * 0.035
         let away = tall / 2 / half
         let from = SIMD3<Float>(0, middle + sin(tilt) * away, cos(tilt) * away)
         camera.look(at: [0, middle, 0], from: from, relativeTo: nil)
@@ -453,6 +537,7 @@ final class ChromeStage: ObservableObject, StageSet {
                     self.dragging = true
                     self.dragged = .zero
                     self.spinSpeed = 0
+                    self.spinGoal = nil
                 }
                 let moved = Float(value.translation.width - self.dragged.width)
                 self.dragged = value.translation
@@ -520,24 +605,51 @@ private enum Studio {
         }
     }
 
+    /// A white studio with a dark line at the horizon, for chrome.
+    static func hall() throws -> CGImage {
+        try draw(1024, 512) { c in
+            let bands = [color(0.20, 0.21, 0.25), color(0.42, 0.43, 0.48), color(0.03, 0.04, 0.06), color(0.10, 0.11, 0.15), color(0.52, 0.56, 0.66), color(0.30, 0.34, 0.44)]
+            let gradient = CGGradient(colorsSpace: nil, colors: bands as CFArray, locations: [0, 0.36, 0.47, 0.58, 0.72, 1])!
+            c.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: 512), options: [])
+            for (x, w) in [(CGFloat(80), CGFloat(120)), (330, 150), (600, 130), (860, 100)] {
+                c.setShadow(offset: .zero, blur: 22, color: color(1, 1, 1))
+                c.setFillColor(color(1, 1, 1))
+                c.fill(CGRect(x: x, y: 300, width: w, height: 150))
+            }
+        }
+    }
+
+    private static func blot(_ c: CGContext, _ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat, _ dark: CGFloat) {
+        c.saveGState()
+        c.translateBy(x: x, y: y)
+        c.scaleBy(x: rx, y: ry)
+        let steps = (0...6).map { i -> CGColor in
+            let t = CGFloat(i) / 6
+            return color(0, 0, 0.02, dark * (1 - t) * (1 - t))
+        }
+        let gradient = CGGradient(colorsSpace: nil, colors: steps as CFArray, locations: nil)!
+        c.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 1, options: [])
+        c.restoreGState()
+    }
+
     /// Two soft feet of darkness and a wider one around.
     static func contact() throws -> CGImage {
         try draw(512, 376) { c in
-            func blot(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat, _ dark: CGFloat) {
-                c.saveGState()
-                c.translateBy(x: x, y: y)
-                c.scaleBy(x: rx, y: ry)
-                let steps = (0...6).map { i -> CGColor in
-                    let t = CGFloat(i) / 6
-                    return color(0, 0, 0.02, dark * (1 - t) * (1 - t))
-                }
-                let gradient = CGGradient(colorsSpace: nil, colors: steps as CFArray, locations: nil)!
-                c.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 1, options: [])
-                c.restoreGState()
+            blot(c, 256, 188, 230, 160, 0.55)
+            blot(c, 204, 180, 62, 78, 0.8)
+            blot(c, 308, 180, 62, 78, 0.8)
+        }
+    }
+
+    /// Under a bicycle: a long one, and one where each wheel touches.
+    static func tracks() throws -> CGImage {
+        try draw(256, 626) { c in
+            blot(c, 128, 313, 105, 300, 0.6)
+            // Metres ahead and behind its middle, 285 points each; the picture's top is behind.
+            for z in [CGFloat(0.556), -0.559] {
+                blot(c, 128, 313 - z * 285, 26, 70, 0.9)
+                blot(c, 128, 313 - z * 285, 60, 120, 0.4)
             }
-            blot(256, 188, 230, 160, 0.55)
-            blot(204, 180, 62, 78, 0.8)
-            blot(308, 180, 62, 78, 0.8)
         }
     }
 }

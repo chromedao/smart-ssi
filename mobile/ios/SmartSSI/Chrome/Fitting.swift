@@ -36,6 +36,10 @@ struct Fitting: Equatable {
     enum Pick: Equatable { case bare, wears(model: String, tint: String) }
     /// Nothing for a slot: the Chrome's own.
     var picks: [Accessory.Slot: Pick] = [:]
+    /// The game's own equipment, with whatever it wears.
+    var gear: Gear?
+
+    var untouched: Bool { picks.isEmpty && gear == nil }
 
     /// The colour of the hair under a hat, when the Chrome has none of its own.
     private static let hair = "#dfe8ea"
@@ -78,9 +82,11 @@ struct FittingRoom: View {
     /// The Chrome's own look; nil for the graphite one.
     let own: Look?
     let ink: Color, ring: Color
+    /// The Chrome is to be seen from head to toe.
+    let whole: (Bool) -> Void
     let close: () -> Void
 
-    enum Shelf: String, CaseIterable { case head = "Head", face = "Face", chrome = "Chrome" }
+    enum Shelf: String, CaseIterable { case head = "Head", face = "Face", gear = "Gear", chrome = "Chrome" }
     @State private var shelf = Shelf.head
     @State private var touched = 0
 
@@ -88,20 +94,16 @@ struct FittingRoom: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                ForEach(Shelf.allCases.filter { $0 != .chrome || (account.player?.chromes.count ?? 0) > 1 }, id: \.self) { one in
-                    Button { shelf = one } label: {
-                        Text(one.rawValue).font(.subheadline.monospaced().weight(shelf == one ? .bold : .regular))
-                            .foregroundStyle(ink.opacity(shelf == one ? 1 : 0.65))
-                            .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background { if shelf == one { Capsule().fill(ink.opacity(0.13)).frame(height: 34) } }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(shelf == one ? .isSelected : [])
+            HStack(spacing: 0) {
+                // Smaller on a narrow phone, rather than cut.
+                ViewThatFits(in: .horizontal) {
+                    tabs(.subheadline, 11)
+                    tabs(.subheadline, 7)
+                    tabs(.footnote, 6)
+                    tabs(.caption2, 4)
                 }
                 Spacer(minLength: 0)
-                if !fitting.picks.isEmpty {
+                if !fitting.untouched {
                     round("arrow.uturn.backward", "Back to what it wears") { fitting = Fitting(); touched += 1 }
                         .transition(.scale.combined(with: .opacity))
                 }
@@ -111,6 +113,9 @@ struct FittingRoom: View {
                 line("Try it on another of yours.", nil)
                 ChromeShelf(account: account, ink: ink, ring: ring, inset: 14)
                     .padding(.horizontal, -14).frame(height: 68)
+            } else if shelf == .gear {
+                line(fitting.gear.map { "\($0.name), from the game" } ?? "What the game lends it.", nil)
+                garage
             } else {
                 let worn = fitting.worn(slot, on: own)
                 line(name(worn), worn)
@@ -121,6 +126,49 @@ struct FittingRoom: View {
         .floating(tint: nil, plain: ink.opacity(0.1), in: RoundedRectangle(cornerRadius: 28))
         .animation(.snappy(duration: 0.25), value: fitting)
         .sensoryFeedback(.selection, trigger: touched)
+        .onChange(of: shelf) { whole(shelf == .gear || (shelf == .chrome && fitting.gear != nil)) }
+        #if DEBUG
+        // `-fit bicycle` opens on it.
+        .onChange(of: fitting.gear, initial: true) { _, now in if now != nil, ["gears", now?.rawValue].contains(UserDefaults.standard.string(forKey: "fit")) { shelf = .gear } }
+        #endif
+    }
+
+    private func tabs(_ font: Font, _ side: CGFloat) -> some View {
+        HStack(spacing: 2) {
+            ForEach(Shelf.allCases.filter { $0 != .chrome || (account.player?.chromes.count ?? 0) > 1 }, id: \.self) { one in
+                Button { shelf = one } label: {
+                    Text(one.rawValue).font(font.monospaced().weight(shelf == one ? .bold : .regular)).lineLimit(1).fixedSize()
+                        .foregroundStyle(ink.opacity(shelf == one ? 1 : 0.65))
+                        .padding(.horizontal, side).frame(minHeight: 44)
+                        .background { if shelf == one { Capsule().fill(ink.opacity(0.13)).frame(height: 34) } }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(shelf == one ? .isSelected : [])
+            }
+        }
+    }
+
+    /// The wings and the bicycle.
+    private var garage: some View {
+        HStack(spacing: 8) {
+            tile(on: fitting.gear == nil, says: "On foot") { lend(nil) } picture: {
+                Image(systemName: "nosign").font(.title2).foregroundStyle(ink.opacity(0.6))
+            }
+            ForEach(Gear.allCases) { gear in
+                tile(on: fitting.gear == gear, says: gear.name) { lend(gear) } picture: {
+                    if let picture = gear.picture { Image(uiImage: picture).resizable().scaledToFit().padding(5) }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(height: 68)
+    }
+
+    private func lend(_ gear: Gear?) {
+        guard fitting.gear != gear else { return }
+        fitting.gear = gear
+        touched += 1
     }
 
     private func round(_ symbol: String, _ says: String, _ act: @escaping () -> Void) -> some View {

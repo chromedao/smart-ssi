@@ -8,6 +8,8 @@ import simd
 final class ChromeFigure {
     /// Stands on y = 0, centred, facing +z.
     let root = Entity()
+    /// The body and what it rides, off the floor or leaning, on the turntable.
+    private let carriage = Entity()
     private(set) var height: Float = 1.65
     /// The turntable: radians, positive toward the Chrome's left.
     var spin: Float = 0
@@ -68,20 +70,120 @@ final class ChromeFigure {
     private(set) var look3D: Look?
     /// Goes up with every look asked for: only the last one is put on.
     private var asked = 0
+    /// The wings it flies with, the bicycle it rides.
+    private(set) var kit: Kit?
+    private var swap: (() -> Void)?
+    private var askedGear = 0
+    private(set) var wantedGear: Gear?
+    /// Fingers round the grips open again once it is gone.
+    private var gripping = false
+    /// Where the hips are at rest.
+    private var hips = SIMD3<Float>.zero
+    /// What the joints did this frame, for the suit.
+    private var moves: [String: simd_float4x4] = [:]
+    private struct Limb { let name: String, path: [Int], undo: simd_float4x4 }
+    private var limbs: [Limb] = []
     /// Lights a new accessory like the rest.
     var onNewPart: ((Entity) -> Void)?
+    var onNewGear: ((Entity) -> Void)?
 
     enum Broken: Error { case noFigure }
 
     init() async throws {
         let body = try await Entity(named: "Chrome", in: .main)
-        root.addChild(body)
+        root.addChild(carriage)
+        carriage.addChild(body)
         collect(body)
         guard !parts.isEmpty else { throw Broken.noFigure }
         let box = body.visualBounds(relativeTo: root)
         height = box.extents.y
         body.position -= [box.center.x, box.min.y, box.center.z]
         seatHat()
+        findLimbs()
+    }
+
+    /// Puts a piece of gear on, or away with nil: it changes with the Chrome's back turned, like its looks.
+    func take(_ gear: Gear?) async {
+        guard gear != wantedGear else { return }
+        askedGear += 1
+        wantedGear = gear
+        let mine = askedGear
+        var next: Kit?
+        if let gear {
+            do { next = try await Garage.kit(gear) } catch { NSLog("[chrome] gear %@ failed: %@", gear.rawValue, String(describing: error)) }
+        }
+        guard mine == askedGear else { return }
+        swap = { [weak self] in self?.ride(next) }
+        kit?.leaving = true
+        if calmBody {
+            swap?()
+            swap = nil
+        } else if turning < 0 || turning > 0.5 { turning = 0 }
+    }
+
+    private func ride(_ next: Kit?) {
+        if let old = kit {
+            old.ground.removeFromParent()
+            (old as? Wingsuit)?.suit.removeFromParent()
+        }
+        kit = next
+        guard let next else { return }
+        carriage.addChild(next.ground)
+        next.ground.position = hips - (GearBook.shared?.rest ?? hips)
+        next.ground.position.y = 0
+        onNewGear?(next.ground)
+        if let suit = (next as? Wingsuit)?.suit, let neck {
+            neck.part.model.addChild(suit)
+            suit.transform = Transform(matrix: toModel)
+            onNewGear?(suit)
+        }
+    }
+
+    /// The joints the suit sits on, each with its way down from the root.
+    private func findLimbs() {
+        guard let part = neck?.part else { return }
+        let names = part.model.jointNames
+        let wanted: Set = ["Pelvis", "Torso", "Arm_L", "Arm_R", "Forearm_L", "Forearm_R", "Hand_L", "Hand_R", "Thigh_L", "Thigh_R", "Shin_L", "Shin_R"]
+        for name in names {
+            let leaf = name.split(separator: "/").last.map(String.init) ?? name
+            guard wanted.contains(leaf) else { continue }
+            var path: [Int] = [], at = name
+            while true {
+                if let i = names.firstIndex(of: at) { path.insert(i, at: 0) }
+                guard let cut = at.lastIndex(of: "/") else { break }
+                at = String(at[..<cut])
+            }
+            let rest = path.reduce(matrix_identity_float4x4) { $0 * part.transforms[$1].matrix }
+            limbs.append(Limb(name: leaf, path: path, undo: rest.inverse))
+            if leaf == "Pelvis" {
+                let here = part.model.transformMatrix(relativeTo: root) * rest
+                hips = [here.columns.3.x, here.columns.3.y, here.columns.3.z]
+            }
+        }
+    }
+
+    /// The suit and its cloth go where the joints went.
+    private func carryGear() {
+        guard let kit, kit is Wingsuit, let part = neck?.part else { return }
+        let back = toModel.inverse
+        for limb in limbs {
+            let posed = limb.path.reduce(matrix_identity_float4x4) { $0 * part.transforms[$1].matrix }
+            moves[limb.name] = back * posed * limb.undo * toModel
+        }
+        kit.follow { moves[$0] ?? matrix_identity_float4x4 }
+    }
+
+    /// Off the floor, leaning, and centred on the turntable.
+    private func placeCarriage() {
+        guard let kit else {
+            carriage.transform = .identity
+            return
+        }
+        let turn = simd_quatf(angle: kit.tilt.y, axis: [0, 0, 1]) * simd_quatf(angle: kit.tilt.x, axis: [1, 0, 0])
+        // Wings turn about the hips, wheels about the ground.
+        let pivot: SIMD3<Float> = kit.gear == .wingsuit ? hips : .zero
+        carriage.orientation = turn
+        carriage.position = pivot - turn.act(pivot) + [0, kit.lift, kit.gear.ahead * kit.hold]
     }
 
     /// Puts a Chrome's look on, or the graphite one back with nil. The first look is worn at once.
@@ -259,7 +361,8 @@ final class ChromeFigure {
     func poke() {
         let look: Expression = [.surprise, .laugh, .wink, .grin].randomElement()!
         face.react(look, for: look == .wink ? 0.35 : 1.3)
-        if !calmBody { hop = 0 }
+        kit?.poke()
+        if !calmBody, kit == nil { hop = 0 }
     }
 
     #if DEBUG
@@ -295,6 +398,8 @@ final class ChromeFigure {
         // A startle: up through the shoulders and back down, no more than the feet can hold.
         let jolt = hop < 0 ? 0 : sin(hop * .pi) * exp(-2 * hop)
 
+        kit?.step(dt, calm: calmBody)
+        let free = kit?.free ?? (head: 1, chest: 1)
         for part in parts {
             pose(part, "Pelvis", turn(0, drift * 0.02, -lean * 0.8), shift: [lean * 0.76, 0, 0])
             for side in ["_L", "_R"] {
@@ -302,6 +407,9 @@ final class ChromeFigure {
                 // The pelvis slides over the ankles: the legs lean back against it and the soles stay flat.
                 pose(part, "Thigh" + side, turn(0, -drift * 0.02, lean * 0.8 - lean))
                 pose(part, "Foot" + side, turn(0, 0, lean))
+                // Straight, unless the gear bends them.
+                pose(part, "Shin" + side, .identity)
+                pose(part, "KneeHelp" + side, .identity)
                 let swing = sin(seconds * 0.62 - 0.7 + s * 0.35) * lively
                 let arm = turn(-0.05 + 0.018 * swing + 0.012 * breath, 0, s * (0.012 * breath - 0.15 + 0.32 * jolt) + lean * 0.6)
                 pose(part, "Arm" + side, arm)
@@ -317,17 +425,24 @@ final class ChromeFigure {
                 // Toward the nose the white bulges: the iris comes forward with it.
                 pose(part, "Pupil" + side, turn(eyes.pitch, 0, 0), shift: [0, 0, 0.03 * max(0, -s * eyes.yaw)])
             }
-            pose(part, "Torso", turn(-0.012 * breath - 0.05 * jolt, look.x * 0.14 - drift * 0.02, lean * 0.5))
-            pose(part, "Neck", turn(0.006 * breath + look.y * 0.35, look.x * 0.36, 0))
-            pose(part, "Head", turn(look.y * 0.65 + face[.Nod], look.x * 0.5, -face[.Tilt] + sway * 0.012))
+            pose(part, "Torso", turn(-0.012 * breath - 0.05 * jolt, look.x * 0.14 - drift * 0.02, lean * 0.5),
+                 gaze: turn(-0.012 * breath * free.chest, look.x * 0.14 * free.chest, 0))
+            pose(part, "Neck", turn(0.006 * breath + look.y * 0.35, look.x * 0.36, 0), gaze: turn(look.y * 0.35 * free.head, look.x * 0.36 * free.head, 0))
+            let head = turn(look.y * 0.65 + face[.Nod], look.x * 0.5, -face[.Tilt] + sway * 0.012)
+            pose(part, "Head", head, gaze: simd_slerp(.identity, head, free.head))
+            if kit != nil || gripping { for digit in Stance.digits { pose(part, digit, .identity) } }
             part.model.jointTransforms = part.transforms
             act(part)
         }
+        gripping = kit != nil
         carryHat(dt)
+        carryGear()
+        placeCarriage()
         var whirl: Float = 0
         if turning >= 0 {
             turning += dt / 0.95
             if turning >= 0.5, let change { change(); self.change = nil }
+            if turning >= 0.5, let swap { swap(); self.swap = nil }
             if turning >= 1 {
                 turning = -1
                 face.react(.smile, for: 1.8)
@@ -367,8 +482,14 @@ final class ChromeFigure {
         simd_quatf(angle: z, axis: [0, 0, 1]) * simd_quatf(angle: y, axis: [0, 1, 0]) * simd_quatf(angle: x, axis: [1, 0, 0])
     }
 
-    private func pose(_ part: Part, _ name: String, _ rotation: simd_quatf, shift: SIMD3<Float> = .zero) {
+    /// `gaze` is what is left of the player's pull on a joint its gear holds.
+    private func pose(_ part: Part, _ name: String, _ idle: simd_quatf, shift idleShift: SIMD3<Float> = .zero, gaze: simd_quatf = .identity) {
         guard let joint = part.joints[name] else { return }
+        var rotation = idle, shift = idleShift
+        if let kit, kit.hold > 0, let i = Stance.index[name] {
+            rotation = simd_slerp(idle, gaze * kit.stance.turns[i], kit.hold)
+            if i == 0 { shift += (kit.stance.hips - shift) * kit.hold }
+        }
         part.transforms[joint.index].rotation = joint.frame * rotation * joint.frame.inverse * joint.rest.rotation
         part.transforms[joint.index].translation = joint.rest.translation + joint.frame.act(shift)
     }
