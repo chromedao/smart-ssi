@@ -45,6 +45,8 @@ struct Player: Codable, Equatable {
     var ring: Bool?
     /// What the game taught them. Absent from a Hub that does not say.
     var skills: [Learnt]?
+    /// Their best score down the well. Absent from a Hub that does not say, and from a player who never fell.
+    var best: Int?
 
     /// What the fitting room opens: the accessories of every Chrome held, and nothing else.
     var owned: Set<String> {

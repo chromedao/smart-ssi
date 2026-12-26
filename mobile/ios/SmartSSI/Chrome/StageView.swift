@@ -23,6 +23,22 @@ struct StageView: UIViewRepresentable {
     /// The 3D picture as it is now, on a clear background.
     static func photo(_ done: @escaping @MainActor (UIImage?) -> Void) { Screen.shared.photo(done) }
 
+    /// The same, for whoever waits. Nothing when the picture does not come: the app may have left the screen.
+    static func photo() async -> UIImage? {
+        await withCheckedContinuation { waiting in
+            var waiting: CheckedContinuation<UIImage?, Never>? = waiting
+            func give(_ image: UIImage?) { waiting?.resume(returning: image); waiting = nil }
+            photo { give($0) }
+            Task { try? await Task.sleep(for: .seconds(3)); give(nil) }
+        }
+    }
+
+    /// How many pixels a point has in the picture. Nil: as many as the phone.
+    static func sharpness(_ scale: CGFloat?) { Screen.shared.sharpness(scale) }
+
+    /// How tall the picture is at this very frame, in points: SwiftUI tells the end of an animation, not its way there.
+    static var height: CGFloat { Screen.shared.height }
+
     func makeUIView(context: Context) -> Slot { Slot() }
 
     func updateUIView(_ slot: Slot, context: Context) {
@@ -87,6 +103,10 @@ private final class Screen {
         // Leaving the tab while it loads must not stop it halfway.
         if next.loading == nil { next.loading = Task { await next.build() } }
     }
+
+    var height: CGFloat { view.bounds.height }
+
+    func sharpness(_ scale: CGFloat?) { view.contentScaleFactor = scale ?? view.window?.screen.scale ?? 3 }
 
     func photo(_ done: @escaping @MainActor (UIImage?) -> Void) {
         view.snapshot(saveToHDR: false) { image in Task { @MainActor in done(image) } }

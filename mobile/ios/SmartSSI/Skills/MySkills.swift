@@ -26,6 +26,11 @@ struct Skill: Identifiable {
     ]
     static let all = ready + hub + next
 
+    /// The player has it: on Solana, or learnt in the game.
+    @MainActor func earned(_ model: BadgeModel, _ player: Player?) -> Bool {
+        source?.family.flatMap(model.badge) != nil || (game != nil && player?.skills?.contains { $0.id == game?.id } == true)
+    }
+
     private init(_ name: String, _ title: String, _ how: String, _ done: String) {
         (id, self.title, symbol, game) = ("hub.\(name)", title, name, (name, how, done))
     }

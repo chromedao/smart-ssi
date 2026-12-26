@@ -8,7 +8,8 @@ private let green = Color(red: 0, green: 1, blue: 0.255)
 struct MyChromeTab: View {
     @Binding var bright: Bool
     let front: Bool
-    @StateObject private var stage = ChromeStage()
+    /// The card on the Me tab shows the same one.
+    @ObservedObject var stage: ChromeStage
     @ObservedObject var account: HubAccount
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,7 +32,7 @@ struct MyChromeTab: View {
             account.seen()
             if let making {
                 if fitting.untouched { workshop.remove(making); self.making = nil } else {
-                    stage.portrait { face in if self.making == making { workshop.keep(making, face: face) } }
+                    if front { stage.portrait { face in if self.making == making { workshop.keep(making, face: face) } } }
                 }
             } else { fitting = Fitting() }
         }
@@ -83,8 +84,6 @@ struct MyChromeTab: View {
                     .animation(.easeOut(duration: 0.25), value: stage.close || trying)
                     Spacer(minLength: 12)
                     VStack(alignment: .trailing, spacing: 12) {
-                        // Trying on, the whole width is for the hat.
-                        if !trying { SettingsButton(account: account, ink: backdrop.ink).transition(.opacity) }
                         // What there is to try on is the player's own.
                         if stage.ready, !trying, account.signedIn {
                             Button { room(true) } label: {
@@ -139,12 +138,11 @@ struct MyChromeTab: View {
         }
         .onChange(of: backdrop.bright, initial: true) { _, now in bright = now }
         .task { await account.refresh(); await News.shared.renew(for: account) }
-        // Another tab is in front: it holds still.
-        .onAppear { stage.asleep = false }
-        .onDisappear { stage.asleep = true }
         .onChange(of: scene) { _, now in if now == .active { Task { await account.refresh(); await News.shared.renew(for: account) } } }
-        .onChange(of: fitting.dress(own), initial: true) { _, look in stage.wear(look) }
-        .onChange(of: fitting.gear) { _, gear in stage.take(gear) }
+        .onChange(of: fitting.dress(own), initial: true) { _, look in if front { stage.wear(look) } }
+        .onChange(of: fitting.gear) { _, gear in if front { stage.take(gear) } }
+        // Back from the card, which wears the Chrome held.
+        .onChange(of: front) { _, now in if now { stage.leaveCard(); stage.wear(fitting.dress(own), swiftly: true); stage.take(fitting.gear) } }
         .onChange(of: fitting) { _, now in if let making, trying { workshop.keep(making, now) } }
         .onChange(of: account.signedIn) { _, signed in
             guard !signed else { return }
@@ -196,23 +194,6 @@ extension View {
         } else {
             background(plain, in: shape)
         }
-    }
-}
-
-private struct SettingsButton: View {
-    @ObservedObject var account: HubAccount
-    let ink: Color
-    @State private var open = false
-
-    var body: some View {
-        Button { open = true } label: {
-            Image(systemName: "gearshape").font(.headline).foregroundStyle(ink)
-                .frame(width: 44, height: 44).contentShape(Circle())
-                .floating(tint: nil, plain: ink.opacity(0.1), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Settings")
-        .sheet(isPresented: $open) { SettingsSheet(account: account) }
     }
 }
 
@@ -382,7 +363,8 @@ final class ChromeStage: ObservableObject, StageSet {
     /// What to wear once on stage.
     private var wanted: Look?
 
-    func wear(_ look: Look?) {
+    /// `swiftly`: under the eyes of nobody, without a turn.
+    func wear(_ look: Look?, swiftly: Bool = false) {
         // The background is not on the Chrome.
         var look = look
         look?.backdrop = nil
@@ -390,11 +372,11 @@ final class ChromeStage: ObservableObject, StageSet {
         guard look != wanted else { return }
         // The same Chrome with something else on needs no turn: the player is looking at its head.
         func body(_ look: Look?) -> [String] { look.map { $0.bare == true ? [] : [$0.skin, $0.outfit, $0.accent] } ?? [] }
-        let turn = body(look) != body(wanted)
+        let turn = !swiftly && body(look) != body(wanted)
         wanted = look
         guard let figure, ready else { return }
         Task {
-            await figure.wear(look, turn: turn, pop: true)
+            await figure.wear(look, turn: turn, pop: !swiftly)
             dressed += 1
         }
     }
@@ -413,6 +395,29 @@ final class ChromeStage: ObservableObject, StageSet {
     /// How far the camera has made room above the shelves, and for what: how tall, how wide, its middle (metres).
     private var room: Float = 0, shot = ChromeStage.standing
     private static let standing = SIMD3<Float>(1.94, 1.08, 0.95)
+    /// On the player's card, and not on the Chromes tab.
+    var card = false
+    /// How the phone leans, which moves the eye round the Chrome on its card.
+    var lean: SIMD2<Float> = .zero
+    /// On the card a metre is always as long: a taller card shows more of the body.
+    private static let metre: Float = 396
+
+    /// From the finger, on the card.
+    func turn(_ points: Float, letGo speed: Float? = nil) {
+        spinGoal = nil
+        dragging = speed == nil
+        if let speed { spinSpeed = min(9, max(-9, speed * 0.011)) } else { spinSpeed = 0; figure?.spin += points * 0.011 }
+    }
+
+    /// Facing whoever looks at the card, with a smile.
+    func face() {
+        spinSpeed = 0
+        if let figure { spinGoal = (figure.spin / (2 * .pi)).rounded() * 2 * .pi }
+        figure?.greet()
+    }
+
+    func leaveCard() { (card, lean, dragging) = (false, .zero, false) }
+
     /// Where the turntable goes by itself.
     private var spinGoal: Float?
 
@@ -547,12 +552,65 @@ final class ChromeStage: ObservableObject, StageSet {
         for child in entity.children { receive(child, sky) }
     }
 
+    // MARK: Filming
+
+    /// While it films, time goes one frame of the film at a time, however long each takes to draw.
+    @Published private(set) var filming = false
+    private var tick: (dt: Float, done: CheckedContinuation<Void, Never>)?
+
+    /// One turn of the Chrome on its card, picture by picture, on a clear background.
+    func film(_ frames: Int, rate: Int32, sharpness: CGFloat, each: (Int, UIImage) async throws -> Void) async throws {
+        // Asked for while the Chrome was still coming, or still dressing.
+        for _ in 0..<200 where !(ready && figure?.look3D == wanted) { try await Task.sleep(for: .milliseconds(100)) }
+        guard ready, let figure, card, !filming else { throw failed ? Reel.Trouble.picture : CancellationError() }
+        filming = true
+        StageView.sharpness(sharpness)
+        let home = (figure.spin / (2 * .pi)).rounded() * 2 * .pi
+        (spinGoal, spinSpeed, dragging) = (nil, 0, true)
+        defer {
+            figure.spin = home
+            StageView.sharpness(nil)
+            (filming, dragging, lean) = (false, false, .zero)
+        }
+        figure.greet()
+        // It smiles before the first picture, which is the one people see in a feed.
+        for frame in -24..<frames {
+            let at = Double(max(0, frame)) / Double(frames), eye = Reel.lean(at)
+            figure.spin = home + Float(Reel.spin(at))
+            lean = SIMD2(Float(eye.width), Float(eye.height))
+            if frame == frames * 7 / 10 { figure.greet() }
+            await advance(1 / Float(rate))
+            try Task.checkCancellation()
+            guard frame >= 0 else { continue }
+            guard let photo = await StageView.photo() else { throw Reel.Trouble.picture }
+            try Task.checkCancellation()
+            try await each(frame, photo)
+        }
+    }
+
+    private func advance(_ dt: Float) async {
+        await withCheckedContinuation { tick = (dt, $0) }
+    }
+
     func step(_ dt: Float) {
+        guard filming else { return live(dt) }
+        guard let now = tick else { return }
+        tick = nil
+        live(now.dt)
+        now.done.resume()
+    }
+
+    private func live(_ dt: Float) {
         guard let figure, !asleep else { return }
         if posing > 0 { posing -= dt; return }
         if !dragging {
             figure.spin += spinSpeed * dt
             spinSpeed *= exp(-3.2 * dt)
+            // On the card it comes back to face whoever looks.
+            if card, spinGoal == nil, abs(spinSpeed) < 0.5 {
+                let home = (figure.spin / (2 * .pi)).rounded() * 2 * .pi
+                if abs(home - figure.spin) > 0.01 { (spinGoal, spinSpeed) = (home, 0) }
+            }
             if let goal = spinGoal {
                 figure.spin += (goal - figure.spin) * (1 - exp(-4 * dt))
                 if abs(goal - figure.spin) < 0.002 { spinGoal = nil }
@@ -621,6 +679,14 @@ final class ChromeStage: ObservableObject, StageSet {
     }
 
     private func frame(_ height: Float) {
+        let points = Float(StageView.height)
+        if card, points > 1 {
+            // The head stays at the same place under the top of the picture, with room above it for a tall hat.
+            let tall = points / Self.metre, middle = height * 1.05 + 0.23 - tall / 2, away = tall / 2 / tan(Self.fov * .pi / 360)
+            seen = (middle, tall)
+            camera.look(at: [0, middle, 0], from: [sin(lean.x * 0.16) * away, middle + sin(lean.y * 0.05) * away, cos(lean.x * 0.16) * away], relativeTo: nil)
+            return
+        }
         // Tall enough for the body, wide enough for the arms and the ears.
         let half = tan(Self.fov * .pi / 360)
         var whole = max(height * 1.75, 1.08 / aspect), centre = height * 0.513

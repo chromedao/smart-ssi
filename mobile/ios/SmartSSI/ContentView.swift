@@ -8,6 +8,8 @@ struct ContentView: View {
     @StateObject private var model = BadgeModel()
     @StateObject private var account: HubAccount
     @StateObject private var rings: Rings
+    /// The player's Chrome in 3D, on its own tab and on their card.
+    @StateObject private var stage = ChromeStage()
     /// My Chrome stands in front of its picture's own background, often a light one.
     @State private var bright = false
 
@@ -20,7 +22,7 @@ struct ContentView: View {
     var body: some View {
         let light = bright && model.tab == .chrome
         TabView(selection: $model.tab) {
-            MyChromeTab(bright: $bright, front: model.tab == .chrome, account: account)
+            MyChromeTab(bright: $bright, front: model.tab == .chrome, stage: stage, account: account)
                 .tabItem { Label("Chromes", systemImage: "figure.stand") }
                 .tag(Tab.chrome)
             // Shown once the Hub knows real Rings, or when one has just touched the phone.
@@ -32,7 +34,7 @@ struct ContentView: View {
             SkillsTab(model: model, account: account, front: model.tab == .skills)
                 .tabItem { Label("Skills", systemImage: "checkmark.seal") }
                 .tag(Tab.skills)
-            MeTab(model: model)
+            MeTab(model: model, account: account, rings: rings, stage: stage, front: model.tab == .me)
                 .tabItem { Label("Me", systemImage: "person.crop.circle") }
                 .tag(Tab.me)
         }
@@ -44,6 +46,8 @@ struct ContentView: View {
         // A real Ring held to the phone: iOS opens its link here.
         .onOpenURL(perform: open)
         .onChange(of: account.signedIn) { Task { await rings.turn() } }
+        // Another tab is in front: it holds still.
+        .onChange(of: model.tab, initial: true) { _, tab in stage.asleep = tab != .chrome && tab != .me }
         #if DEBUG
         // Development: `-ring "<link>"` at launch plays a contact (scripts/make-ring.mjs in the Hub writes one).
         .task { if let link = UserDefaults.standard.string(forKey: "ring").flatMap(URL.init(string:)) { open(link) } }
@@ -52,79 +56,6 @@ struct ContentView: View {
 
     private func open(_ link: URL) {
         if rings.meet(link) { model.tab = .ring }
-    }
-}
-
-/// Black page with the Chrome DAO header, shared by the tabs.
-private struct Page<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
-    @State private var settled = false
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("CHROME DAO · SMART-SSI").font(.caption.monospaced()).foregroundStyle(green)
-                Text(title).font(.largeTitle.monospaced().bold())
-                content
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        // The glass of the tab bar only takes its light again when something moves behind it (iOS 26): on a still black
-        // page it would stay as grey as it was over a bright Chrome. So the black settles in.
-        .background(Color(white: settled ? 0 : 0.04).ignoresSafeArea())
-        .onAppear { withAnimation(.easeOut(duration: 0.6)) { settled = true } }
-        .onDisappear { settled = false }
-    }
-}
-
-// MARK: Me
-
-private struct MeTab: View {
-    @ObservedObject var model: BadgeModel
-
-    var body: some View {
-        Page(title: "Me") {
-            InfoBlock(icon: "key", title: "Your private key",
-                      text: "Created on this phone when you first opened the app; it signs your requests. It is kept in your iCloud Keychain, end-to-end encrypted: a new iPhone on the same Apple account gets it back. No recovery phrase to keep.")
-            InfoBlock(icon: "person.text.rectangle", title: "Your identity",
-                      text: "Your skills are written for this decentralized identifier (DID), made from your key. It belongs to no company, Chrome DAO included, and anyone can check it on Solana.")
-            Text(model.did).font(.caption2.monospaced()).foregroundStyle(dim).textSelection(.enabled)
-            InfoBlock(icon: "arrow.triangle.2.circlepath", title: "Lost your phone?",
-                      text: "Install Chromes on the new one and sign in to GitHub again: your skill moves to the new phone and the old one stops working. One GitHub account, one skill.")
-            InfoBlock(icon: "eye.slash", title: "What Chrome DAO sees",
-                      text: "Only the facts you agree to share on the last screen of a verification. Never your passwords, tokens, email or private data: your phone proves the facts itself, with a notary that co-signs without seeing the content.")
-            InfoBlock(icon: "testtube.2", title: "Test version",
-                      text: "Skills are recorded on Solana's test network while Smart-SSI is in its pilot. They will move to the main network before the public release.")
-            VStack(alignment: .leading, spacing: 12) {
-                Link(destination: whitePaperURL) { Label("White paper", systemImage: "doc.text") }
-                Link(destination: sourceCodeURL) { Label("Open source code", systemImage: "chevron.left.forwardslash.chevron.right") }
-                Link(destination: discordURL) { Label("CHROMES DAO Discord", systemImage: "bubble.left.and.bubble.right") }
-            }
-            .font(.callout).tint(green)
-            #if DEBUG
-            DevelopmentPanel(model: model)
-            #endif
-            Text("Smart-SSI \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
-                .font(.caption2.monospaced()).foregroundStyle(dim)
-        }
-    }
-}
-
-private struct InfoBlock: View {
-    let icon: String
-    let title: String
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon).font(.title3).foregroundStyle(green).frame(width: 28)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(text).font(.subheadline).foregroundStyle(dim)
-            }
-        }
     }
 }
 
@@ -488,7 +419,7 @@ private struct SecondaryButton: View {
 
 #if DEBUG
 /// Xcode builds only: local servers, public-profile proofs, the log.
-private struct DevelopmentPanel: View {
+struct DevelopmentPanel: View {
     @ObservedObject var model: BadgeModel
 
     var body: some View {

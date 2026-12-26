@@ -39,4 +39,5 @@ let sources: [Source] = [
 let suggestSourceURL = URL(string: "https://github.com/chromedao/smart-ssi/issues/new?template=idea.yml")!
 let whitePaperURL = URL(string: "https://github.com/chromedao/smart-ssi-paper")!
 let sourceCodeURL = URL(string: "https://github.com/chromedao/smart-ssi")!
+let privacyURL = URL(string: "https://play.chromes.io/privacy")!
 let discordURL = URL(string: "https://discord.gg/3yWKxcwp7Z")!
