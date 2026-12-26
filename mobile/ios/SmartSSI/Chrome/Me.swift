@@ -255,15 +255,8 @@ struct MeTab: View {
             #if DEBUG
             DevelopmentPanel(model: model)
             #endif
-            VStack(spacing: 0) {
-                HStack(spacing: 24) {
-                    Link("White paper", destination: whitePaperURL).frame(minHeight: 44)
-                    Link("Source code", destination: sourceCodeURL).frame(minHeight: 44)
-                }
-                .font(.footnote).tint(dim)
-                Text("Chromes \(info("CFBundleShortVersionString")) (\(info("CFBundleVersion")))").font(.caption2.monospaced()).foregroundStyle(dim)
-            }
-            .frame(maxWidth: .infinity).padding(.top, 18)
+            Text("Chromes \(info("CFBundleShortVersionString")) (\(info("CFBundleVersion")))").font(.caption2.monospaced()).foregroundStyle(dim)
+                .frame(maxWidth: .infinity).padding(.top, 30)
         }
     }
 
