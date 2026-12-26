@@ -6,9 +6,15 @@ private let card = Color.white.opacity(0.06)
 
 struct ContentView: View {
     @StateObject private var model = BadgeModel()
+    /// My Chrome stands in front of its picture's own background, often a light one.
+    @State private var bright = false
 
     var body: some View {
+        let light = bright && model.tab == .chrome
         TabView(selection: $model.tab) {
+            MyChromeTab(bright: $bright)
+                .tabItem { Label("My Chrome", systemImage: "figure.stand") }
+                .tag(Tab.chrome)
             BadgesTab(model: model)
                 .tabItem { Label("Badges", systemImage: "checkmark.seal") }
                 .tag(Tab.badges)
@@ -19,7 +25,8 @@ struct ContentView: View {
                 .tabItem { Label("Me", systemImage: "person.crop.circle") }
                 .tag(Tab.me)
         }
-        .tint(green)
+        .tint(light ? Color(red: 0.05, green: 0.06, blue: 0.09) : green)
+        .preferredColorScheme(light ? .light : .dark)
         .fullScreenCover(isPresented: Binding(get: { model.flow != nil }, set: { if !$0 { model.cancel() } })) {
             VerifyFlow(model: model)
         }
@@ -30,6 +37,7 @@ struct ContentView: View {
 private struct Page<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
+    @State private var settled = false
 
     var body: some View {
         ScrollView {
@@ -41,7 +49,11 @@ private struct Page<Content: View>: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color.black)
+        // The glass of the tab bar only takes its light again when something moves behind it (iOS 26): on a still black
+        // page it would stay as grey as it was over a bright Chrome. So the black settles in.
+        .background(Color(white: settled ? 0 : 0.04).ignoresSafeArea())
+        .onAppear { withAnimation(.easeOut(duration: 0.6)) { settled = true } }
+        .onDisappear { settled = false }
     }
 }
 

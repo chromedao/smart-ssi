@@ -1,0 +1,248 @@
+import AuthenticationServices
+import CryptoKit
+import SwiftUI
+
+/// How a Chrome looks in 3D, worked out by the Hub (lib/companion-look.ts).
+struct Look: Codable, Equatable {
+    struct Piece: Codable, Equatable {
+        var model: String
+        var tint: String
+        var mono: String?
+    }
+    var skin: String
+    var outfit: String
+    var accent: String
+    var mono: String?
+    var pieces: [Piece]
+    /// The background of its picture: top left, top right, half-way down left and right.
+    var backdrop: [String]?
+}
+
+/// The signed-in player, as the Hub tells it.
+struct Player: Codable, Equatable {
+    struct Shown: Codable, Equatable { var id: Int; var look: Look }
+    struct Held: Codable, Equatable, Identifiable { var id: Int; var name: String; var art: URL }
+    var name: String
+    /// The Chrome they show; nil when they hold none.
+    var chrome: Shown?
+    var chromes: [Held]
+}
+
+/// The player's Hub account in the app. Signing in happens on the Hub's own page, in the system's sign-in window;
+/// it hands back a code only this app can use (PKCE). This account and the badge key never meet: neither is ever
+/// sent with the other.
+@MainActor
+final class HubAccount: ObservableObject {
+    /// The last player known, kept for a start without a connection.
+    @Published private(set) var player: Player?
+    @Published private(set) var signingIn = false
+    /// The Chrome being put on.
+    @Published private(set) var choosing: Int?
+    @Published var notice: String?
+
+    static let hub: URL = {
+        #if DEBUG
+        // Development: `-hub http://localhost:4249` at launch talks to a local Hub.
+        if let local = UserDefaults.standard.string(forKey: "hub").flatMap(URL.init(string:)) { return local }
+        #endif
+        return URL(string: "https://play.chromes.io")!
+    }()
+    private static let scheme = "chromes-companion"
+
+    private struct Session: Codable { var token: String; var expiresAt: Double; var device: String? }
+    private struct Refusal: Codable { var error: String? }
+    private enum Trouble: Error { case signedOut, refused(String) }
+
+    /// Signs this phone in for thirty days, renewed at each use. In the keychain, on this phone only.
+    private var device: String?
+    private var session: Session?
+    private var renewing: Task<Void, Error>?
+    private var window: ASWebAuthenticationSession?
+    private let anchor = WindowAnchor()
+    /// Goes up when the account changes hands: a late answer for the previous one is dropped.
+    private var era = 0
+
+    init() {
+        device = Vault.read()
+        guard device != nil else {
+            forget()
+            return
+        }
+        player = (try? Data(contentsOf: Self.cache)).flatMap { try? JSONDecoder().decode(Player.self, from: $0) }
+    }
+
+    var signedIn: Bool { device != nil }
+
+    func signIn() {
+        guard !signingIn else { return }
+        notice = nil
+        let verifier = Self.random(), state = Self.random()
+        let challenge = Self.base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
+        var page = URLComponents(url: Self.hub.appending(path: "companion"), resolvingAgainstBaseURL: false)!
+        page.queryItems = [.init(name: "challenge", value: challenge), .init(name: "state", value: state)]
+        signingIn = true
+        let window = ASWebAuthenticationSession(url: page.url!, callback: .customScheme(Self.scheme)) { [weak self] back, _ in
+            Task { @MainActor in await self?.finish(back, verifier: verifier, state: state) }
+        }
+        window.presentationContextProvider = anchor
+        self.window = window
+        if !window.start() { signingIn = false; notice = "The sign-in window could not open. Try again." }
+    }
+
+    private func finish(_ back: URL?, verifier: String, state: String) async {
+        defer { signingIn = false; window = nil }
+        // Closed by the player: nothing to say.
+        guard let back, let items = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems else { return }
+        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        guard value("state") == state, let code = value("code") else { return }
+        do {
+            let fresh: Session = try await call("POST", "token", ["code": code, "verifier": verifier])
+            guard let device = fresh.device else { throw Trouble.refused("Sign-in failed. Try again.") }
+            era += 1
+            session = fresh
+            self.device = device
+            Vault.write(device)
+            await refresh()
+        } catch {
+            notice = words(error)
+        }
+    }
+
+    /// Reads the player again. Without a connection the last one known stays on stage.
+    func refresh() async {
+        guard signedIn, choosing == nil else { return }
+        await take { try await self.authorized("GET", nil) }
+    }
+
+    func choose(_ id: Int) {
+        guard choosing == nil, id != player?.chrome?.id else { return }
+        choosing = id
+        notice = nil
+        Task {
+            await take { try await self.authorized("PUT", ["chromeId": id]) }
+            choosing = nil
+        }
+    }
+
+    func signOut() {
+        let old = (device, session?.token)
+        forget()
+        Task {
+            // Best effort: without a connection, the phone's token dies by itself after thirty days.
+            let _: Refusal? = try? await call("DELETE", "session", ["device": old.0 ?? ""], token: old.1)
+        }
+    }
+
+    private func take(_ ask: () async throws -> Player) async {
+        let mine = era
+        do {
+            let next = try await ask()
+            guard mine == era else { return }
+            player = next
+            notice = nil
+            // iOS does not make this folder by itself.
+            try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+            try? JSONEncoder().encode(next).write(to: Self.cache, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch Trouble.signedOut {
+            guard mine == era else { return }
+            forget()
+            notice = "You are signed out. Sign in again."
+        } catch {
+            guard mine == era else { return }
+            notice = words(error)
+        }
+    }
+
+    private func forget() {
+        era += 1
+        (device, session, player, notice, renewing) = (nil, nil, nil, nil, nil)
+        Vault.write(nil)
+        try? FileManager.default.removeItem(at: Self.cache)
+    }
+
+    // MARK: Asking the Hub
+
+    private func authorized(_ method: String, _ body: [String: Any]?) async throws -> Player {
+        if (session?.expiresAt ?? 0) < Date().timeIntervalSince1970 * 1000 + 60_000 { try await renew() }
+        do {
+            return try await call(method, "me", body, token: session?.token)
+        } catch Trouble.signedOut {
+            try await renew()
+            return try await call(method, "me", body, token: session?.token)
+        }
+    }
+
+    private func renew() async throws {
+        guard let device else { throw Trouble.signedOut }
+        let task = renewing ?? Task { [era] in
+            let fresh: Session = try await call("POST", "session", ["device": device])
+            if era == self.era { session = fresh }
+        }
+        renewing = task
+        defer { renewing = nil }
+        try await task.value
+    }
+
+    private func call<Answer: Decodable>(_ method: String, _ path: String, _ body: [String: Any]?, token: String? = nil) async throws -> Answer {
+        var request = URLRequest(url: Self.hub.appending(path: "api/companion/\(path)"), timeoutInterval: 20)
+        request.httpMethod = method
+        if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (data, response) = try await Self.line.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401, path != "token" { throw Trouble.signedOut }
+        guard status == 200 else {
+            throw Trouble.refused((try? JSONDecoder().decode(Refusal.self, from: data))?.error ?? "The Hub did not answer as expected. Try again in a moment.")
+        }
+        return try JSONDecoder().decode(Answer.self, from: data)
+    }
+
+    /// Nothing about the player is written to disk by the network layer, and no cookie is kept.
+    private static let line = URLSession(configuration: .ephemeral)
+
+    private func words(_ error: Error) -> String {
+        if case Trouble.refused(let text) = error { return text }
+        if error is URLError { return player == nil ? "No connection. Your Chrome comes as soon as you are back online." : "No connection. This is your Chrome as we last saw it." }
+        return "Something went wrong. Try again."
+    }
+
+    private static var cache: URL { .applicationSupportDirectory.appending(path: "player.json") }
+
+    private static func random() -> String {
+        base64url(SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) })
+    }
+
+    private static func base64url(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// The phone's token in the keychain: readable once the phone has been unlocked, never copied to another device.
+private enum Vault {
+    private static let item: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "xyz.chromedao.companion.hub",
+        kSecAttrAccount as String: "device",
+    ]
+
+    static func read() -> String? {
+        var found: CFTypeRef?
+        let query = item.merging([kSecReturnData as String: true]) { a, _ in a }
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func write(_ token: String?) {
+        SecItemDelete(item as CFDictionary)
+        guard let token else { return }
+        let added = item.merging([
+            kSecValueData as String: Data(token.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]) { a, _ in a }
+        let status = SecItemAdd(added as CFDictionary, nil)
+        if status != errSecSuccess { NSLog("[hub] keychain refused the phone's token: %d", status) }
+    }
+}
