@@ -77,7 +77,7 @@ enum Flow {
     case failed(String, String)
 }
 
-enum Tab: Hashable { case chrome, badges, sources, me }
+enum Tab: Hashable { case chrome, ring, badges, sources, me }
 
 /// The rule the issuer applies (prover `interpret`, DEVELOPER_RULE), shown to users in plain words.
 let activeRule = "100+ contributions in the last 12 months, or contributions to 3+ projects, on an account older than a year"

@@ -28,6 +28,8 @@ struct Player: Codable, Equatable {
     var chromes: [Held]
     /// Whether the Hub can ring this phone. Absent from a player kept by an older version.
     var news: Bool?
+    /// Whether the Hub knows real Rings.
+    var ring: Bool?
 }
 
 /// The player's Hub account in the app. Signing in happens on the Hub's own page, in the system's sign-in window;
@@ -69,6 +71,10 @@ final class HubAccount: ObservableObject {
 
     init() {
         device = Vault.read()
+        #if DEBUG
+        // Development: `-device <token>` at launch is a phone already signed in to a local Hub.
+        if Self.hub.host() == "localhost", let token = UserDefaults.standard.string(forKey: "device") { device = token }
+        #endif
         guard device != nil else {
             forget()
             return
@@ -195,7 +201,7 @@ final class HubAccount: ObservableObject {
 
     // MARK: Asking the Hub
 
-    private func authorized<Answer: Decodable>(_ method: String, _ body: [String: Any]?, at path: String = "me") async throws -> Answer {
+    func authorized<Answer: Decodable>(_ method: String, _ body: [String: Any]?, at path: String = "me") async throws -> Answer {
         if (session?.expiresAt ?? 0) < Date().timeIntervalSince1970 * 1000 + 60_000 { try await renew() }
         do {
             return try await call(method, path, body, token: session?.token)
@@ -216,7 +222,7 @@ final class HubAccount: ObservableObject {
         try await task.value
     }
 
-    private func call<Answer: Decodable>(_ method: String, _ path: String, _ body: [String: Any]?, token: String? = nil) async throws -> Answer {
+    func call<Answer: Decodable>(_ method: String, _ path: String, _ body: [String: Any]?, token: String? = nil) async throws -> Answer {
         var request = URLRequest(url: Self.hub.appending(path: "api/companion/\(path)"), timeoutInterval: method == "DELETE" ? 60 : 20)
         request.httpMethod = method
         if let body {

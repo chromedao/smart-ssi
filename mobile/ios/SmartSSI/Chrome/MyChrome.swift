@@ -8,7 +8,7 @@ private let green = Color(red: 0, green: 1, blue: 0.255)
 struct MyChromeTab: View {
     @Binding var bright: Bool
     @StateObject private var stage = ChromeStage()
-    @StateObject private var account = HubAccount()
+    @ObservedObject var account: HubAccount
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -87,7 +87,7 @@ struct MyChromeTab: View {
     }
 }
 
-private extension View {
+extension View {
     /// Liquid Glass for what floats over the Chrome; a flat colour before iOS 26.
     @ViewBuilder func floating(tint: Color?, plain: Color, in shape: some Shape) -> some View {
         if #available(iOS 26, *) {
@@ -186,24 +186,7 @@ private struct Shelf: View {
     }
 }
 
-/// The Hub at blue hour, out of focus.
-private struct BlueHour: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(stops: [
-                .init(color: Color(red: 0.035, green: 0.045, blue: 0.10), location: 0),
-                .init(color: Color(red: 0.10, green: 0.12, blue: 0.24), location: 0.45),
-                .init(color: Color(red: 0.27, green: 0.22, blue: 0.36), location: 0.74),
-                .init(color: Color(red: 0.10, green: 0.10, blue: 0.17), location: 0.86),
-                .init(color: Color(red: 0.03, green: 0.035, blue: 0.06), location: 1),
-            ], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Color(red: 0.55, green: 0.62, blue: 0.95).opacity(0.28), .clear],
-                           center: .init(x: 0.5, y: 0.38), startRadius: 0, endRadius: 330)
-        }
-    }
-}
-
-/// What is behind the Chrome: its picture's own background, or the Hub's sky for the graphite one.
+/// What is behind the Chrome: its picture's own background, or plain black for the graphite one.
 private struct Backdrop: Equatable {
     let corners: [Tone]
 
@@ -224,7 +207,7 @@ private struct Backdrop: Equatable {
 
     @ViewBuilder var view: some View {
         ZStack {
-            BlueHour()
+            Color.black
             if !corners.isEmpty {
                 MeshGradient(width: 2, height: 2, points: [[0, 0], [1, 0], [0, 1], [1, 1]], colors: corners.map { Color(uiColor: $0.color) })
                     .transition(.opacity)
