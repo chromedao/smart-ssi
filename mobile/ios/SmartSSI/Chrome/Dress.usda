@@ -1,0 +1,492 @@
+#usda 1.0
+(
+    defaultPrim = "Root"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Root"
+{
+    def Material "Skin"
+    {
+        float3 inputs:outfit = (0.04, 0.04, 0.05)
+        float3 inputs:bare = (0.04, 0.04, 0.05)
+        float3 inputs:accent = (0, 1, 0.05)
+        asset inputs:mask = @@
+        token outputs:mtlx:surface.connect = </Root/Skin/N16.outputs:out>
+
+        def Shader "N1"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 1
+            float2 outputs:out
+        }
+
+        def Shader "N2"
+        {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/Skin/N1.outputs:out>
+            float outputs:outx
+            float outputs:outy
+        }
+
+        def Shader "N3"
+        {
+            uniform token info:id = "ND_smoothstep_float"
+            float inputs:in.connect = </Root/Skin/N2.outputs:outx>
+            float inputs:low = -0.025
+            float inputs:high = 0.025
+            float outputs:out
+        }
+
+        def Shader "N4"
+        {
+            uniform token info:id = "ND_smoothstep_float"
+            float inputs:in.connect = </Root/Skin/N2.outputs:outy>
+            float inputs:low = -0.025
+            float inputs:high = 0.025
+            float outputs:out
+        }
+
+        def Shader "N5"
+        {
+            uniform token info:id = "ND_max_float"
+            float inputs:in1.connect = </Root/Skin/N3.outputs:out>
+            float inputs:in2.connect = </Root/Skin/N4.outputs:out>
+            float outputs:out
+        }
+
+        def Shader "N6"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 0
+            float2 outputs:out
+        }
+
+        def Shader "N7"
+        {
+            uniform token info:id = "ND_image_color3"
+            asset inputs:file.connect = </Root/Skin.inputs:mask>
+            string inputs:uaddressmode = "periodic"
+            string inputs:vaddressmode = "periodic"
+            float2 inputs:texcoord.connect = </Root/Skin/N6.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N8"
+        {
+            uniform token info:id = "ND_separate3_color3"
+            color3f inputs:in.connect = </Root/Skin/N7.outputs:out>
+            float outputs:outr
+            float outputs:outg
+            float outputs:outb
+        }
+
+        def Shader "N9"
+        {
+            uniform token info:id = "ND_convert_vector3_color3"
+            float3 inputs:in.connect = </Root/Skin.inputs:bare>
+            color3f outputs:out
+        }
+
+        def Shader "N10"
+        {
+            uniform token info:id = "ND_convert_vector3_color3"
+            float3 inputs:in.connect = </Root/Skin.inputs:outfit>
+            color3f outputs:out
+        }
+
+        def Shader "N11"
+        {
+            uniform token info:id = "ND_mix_color3"
+            color3f inputs:fg.connect = </Root/Skin/N9.outputs:out>
+            color3f inputs:bg.connect = </Root/Skin/N10.outputs:out>
+            float inputs:mix.connect = </Root/Skin/N5.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N12"
+        {
+            uniform token info:id = "ND_convert_vector3_color3"
+            float3 inputs:in.connect = </Root/Skin.inputs:accent>
+            color3f outputs:out
+        }
+
+        def Shader "N13"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </Root/Skin/N8.outputs:outg>
+            float inputs:in2 = 1.7
+            float outputs:out
+        }
+
+        def Shader "N14"
+        {
+            uniform token info:id = "ND_multiply_color3FA"
+            color3f inputs:in1.connect = </Root/Skin/N12.outputs:out>
+            float inputs:in2.connect = </Root/Skin/N13.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N15"
+        {
+            uniform token info:id = "ND_mix_float"
+            float inputs:fg = 0.42
+            float inputs:bg = 0.6
+            float inputs:mix.connect = </Root/Skin/N5.outputs:out>
+            float outputs:out
+        }
+
+        def Shader "N16"
+        {
+            uniform token info:id = "ND_realitykit_pbr_surfaceshader"
+            color3f inputs:baseColor.connect = </Root/Skin/N11.outputs:out>
+            color3f inputs:emissiveColor.connect = </Root/Skin/N14.outputs:out>
+            float inputs:metallic = 0.22
+            float inputs:roughness.connect = </Root/Skin/N15.outputs:out>
+            token outputs:out
+        }
+    }
+
+    def Material "Hair"
+    {
+        float3 inputs:tint = (0.5, 0.5, 0.5)
+        asset inputs:strands = @@
+        asset inputs:relief = @@
+        token outputs:mtlx:surface.connect = </Root/Hair/N14.outputs:out>
+
+        def Shader "N1"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 1
+            float2 outputs:out
+        }
+
+        def Shader "N2"
+        {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/Hair/N1.outputs:out>
+            float outputs:outx
+            float outputs:outy
+        }
+
+        def Shader "N3"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </Root/Hair/N2.outputs:outx>
+            float inputs:in2 = 1.35
+            float outputs:out
+        }
+
+        def Shader "N4"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 0
+            float2 outputs:out
+        }
+
+        def Shader "N5"
+        {
+            uniform token info:id = "ND_image_vector3"
+            asset inputs:file.connect = </Root/Hair.inputs:relief>
+            string inputs:uaddressmode = "periodic"
+            string inputs:vaddressmode = "periodic"
+            float2 inputs:texcoord.connect = </Root/Hair/N4.outputs:out>
+            float3 outputs:out
+        }
+
+        def Shader "N6"
+        {
+            uniform token info:id = "ND_subtract_vector3"
+            float3 inputs:in1.connect = </Root/Hair/N5.outputs:out>
+            float3 inputs:in2 = (0.5, 0.5, 0.5)
+            float3 outputs:out
+        }
+
+        def Shader "N7"
+        {
+            uniform token info:id = "ND_multiply_vector3"
+            float3 inputs:in1.connect = </Root/Hair/N6.outputs:out>
+            float3 inputs:in2 = (0.6, 0.6, 2)
+            float3 outputs:out
+        }
+
+        def Shader "N8"
+        {
+            uniform token info:id = "ND_convert_vector3_color3"
+            float3 inputs:in.connect = </Root/Hair.inputs:tint>
+            color3f outputs:out
+        }
+
+        def Shader "N9"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 0
+            float2 outputs:out
+        }
+
+        def Shader "N10"
+        {
+            uniform token info:id = "ND_image_color3"
+            asset inputs:file.connect = </Root/Hair.inputs:strands>
+            string inputs:uaddressmode = "periodic"
+            string inputs:vaddressmode = "periodic"
+            float2 inputs:texcoord.connect = </Root/Hair/N9.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N11"
+        {
+            uniform token info:id = "ND_multiply_color3"
+            color3f inputs:in1.connect = </Root/Hair/N8.outputs:out>
+            color3f inputs:in2.connect = </Root/Hair/N10.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N12"
+        {
+            uniform token info:id = "ND_multiply_color3FA"
+            color3f inputs:in1.connect = </Root/Hair/N11.outputs:out>
+            float inputs:in2.connect = </Root/Hair/N3.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N13"
+        {
+            uniform token info:id = "ND_normalize_vector3"
+            float3 inputs:in.connect = </Root/Hair/N7.outputs:out>
+            float3 outputs:out
+        }
+
+        def Shader "N14"
+        {
+            uniform token info:id = "ND_realitykit_pbr_surfaceshader"
+            color3f inputs:baseColor.connect = </Root/Hair/N12.outputs:out>
+            float3 inputs:normal.connect = </Root/Hair/N13.outputs:out>
+            float inputs:metallic = 0.0
+            float inputs:roughness = 0.56
+            float inputs:specular = 0.13
+            float inputs:ambientOcclusion = 0.55
+            token outputs:out
+        }
+    }
+
+    def Material "Wear"
+    {
+        float3 inputs:tint = (1, 1, 1)
+        float3 inputs:glow = (0, 0, 0)
+        asset inputs:picture = @@
+        asset inputs:light = @@
+        float inputs:metal = 0
+        float inputs:rough = 0.5
+        float inputs:alpha = 1
+        token outputs:mtlx:surface.connect = </Root/Wear/N12.outputs:out>
+
+        def Shader "N1"
+        {
+            uniform token info:id = "ND_convert_vector3_color3"
+            float3 inputs:in.connect = </Root/Wear.inputs:tint>
+            color3f outputs:out
+        }
+
+        def Shader "N2"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 0
+            float2 outputs:out
+        }
+
+        def Shader "N3"
+        {
+            uniform token info:id = "ND_image_color3"
+            asset inputs:file.connect = </Root/Wear.inputs:picture>
+            string inputs:uaddressmode = "periodic"
+            string inputs:vaddressmode = "periodic"
+            float2 inputs:texcoord.connect = </Root/Wear/N2.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N4"
+        {
+            uniform token info:id = "ND_multiply_color3"
+            color3f inputs:in1.connect = </Root/Wear/N1.outputs:out>
+            color3f inputs:in2.connect = </Root/Wear/N3.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N5"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 1
+            float2 outputs:out
+        }
+
+        def Shader "N6"
+        {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/Wear/N5.outputs:out>
+            float outputs:outx
+            float outputs:outy
+        }
+
+        def Shader "N7"
+        {
+            uniform token info:id = "ND_multiply_color3FA"
+            color3f inputs:in1.connect = </Root/Wear/N4.outputs:out>
+            float inputs:in2.connect = </Root/Wear/N6.outputs:outx>
+            color3f outputs:out
+        }
+
+        def Shader "N8"
+        {
+            uniform token info:id = "ND_convert_vector3_color3"
+            float3 inputs:in.connect = </Root/Wear.inputs:glow>
+            color3f outputs:out
+        }
+
+        def Shader "N9"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 0
+            float2 outputs:out
+        }
+
+        def Shader "N10"
+        {
+            uniform token info:id = "ND_image_color3"
+            asset inputs:file.connect = </Root/Wear.inputs:light>
+            string inputs:uaddressmode = "periodic"
+            string inputs:vaddressmode = "periodic"
+            float2 inputs:texcoord.connect = </Root/Wear/N9.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N11"
+        {
+            uniform token info:id = "ND_multiply_color3"
+            color3f inputs:in1.connect = </Root/Wear/N8.outputs:out>
+            color3f inputs:in2.connect = </Root/Wear/N10.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N12"
+        {
+            uniform token info:id = "ND_realitykit_pbr_surfaceshader"
+            color3f inputs:baseColor.connect = </Root/Wear/N7.outputs:out>
+            color3f inputs:emissiveColor.connect = </Root/Wear/N11.outputs:out>
+            float inputs:metallic.connect = </Root/Wear.inputs:metal>
+            float inputs:roughness.connect = </Root/Wear.inputs:rough>
+            token outputs:out
+        }
+    }
+
+    def Material "Glass"
+    {
+        float3 inputs:tint = (1, 1, 1)
+        float3 inputs:glow = (0, 0, 0)
+        asset inputs:picture = @@
+        asset inputs:light = @@
+        float inputs:metal = 0
+        float inputs:rough = 0.5
+        float inputs:alpha = 1
+        token outputs:mtlx:surface.connect = </Root/Glass/N12.outputs:out>
+
+        def Shader "N1"
+        {
+            uniform token info:id = "ND_convert_vector3_color3"
+            float3 inputs:in.connect = </Root/Glass.inputs:tint>
+            color3f outputs:out
+        }
+
+        def Shader "N2"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 0
+            float2 outputs:out
+        }
+
+        def Shader "N3"
+        {
+            uniform token info:id = "ND_image_color3"
+            asset inputs:file.connect = </Root/Glass.inputs:picture>
+            string inputs:uaddressmode = "periodic"
+            string inputs:vaddressmode = "periodic"
+            float2 inputs:texcoord.connect = </Root/Glass/N2.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N4"
+        {
+            uniform token info:id = "ND_multiply_color3"
+            color3f inputs:in1.connect = </Root/Glass/N1.outputs:out>
+            color3f inputs:in2.connect = </Root/Glass/N3.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N5"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 1
+            float2 outputs:out
+        }
+
+        def Shader "N6"
+        {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/Glass/N5.outputs:out>
+            float outputs:outx
+            float outputs:outy
+        }
+
+        def Shader "N7"
+        {
+            uniform token info:id = "ND_multiply_color3FA"
+            color3f inputs:in1.connect = </Root/Glass/N4.outputs:out>
+            float inputs:in2.connect = </Root/Glass/N6.outputs:outx>
+            color3f outputs:out
+        }
+
+        def Shader "N8"
+        {
+            uniform token info:id = "ND_convert_vector3_color3"
+            float3 inputs:in.connect = </Root/Glass.inputs:glow>
+            color3f outputs:out
+        }
+
+        def Shader "N9"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 0
+            float2 outputs:out
+        }
+
+        def Shader "N10"
+        {
+            uniform token info:id = "ND_image_color3"
+            asset inputs:file.connect = </Root/Glass.inputs:light>
+            string inputs:uaddressmode = "periodic"
+            string inputs:vaddressmode = "periodic"
+            float2 inputs:texcoord.connect = </Root/Glass/N9.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N11"
+        {
+            uniform token info:id = "ND_multiply_color3"
+            color3f inputs:in1.connect = </Root/Glass/N8.outputs:out>
+            color3f inputs:in2.connect = </Root/Glass/N10.outputs:out>
+            color3f outputs:out
+        }
+
+        def Shader "N12"
+        {
+            uniform token info:id = "ND_realitykit_pbr_surfaceshader"
+            color3f inputs:baseColor.connect = </Root/Glass/N7.outputs:out>
+            color3f inputs:emissiveColor.connect = </Root/Glass/N11.outputs:out>
+            float inputs:metallic.connect = </Root/Glass.inputs:metal>
+            float inputs:roughness.connect = </Root/Glass.inputs:rough>
+            float inputs:opacity.connect = </Root/Glass.inputs:alpha>
+            token outputs:out
+        }
+    }
+}

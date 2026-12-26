@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export CARGO_TARGET_DIR="$PWD/../vendor/tlsn/target"
 # C code compiled by build scripts must target the same minimum iOS as the app (project.yml).
-export IPHONEOS_DEPLOYMENT_TARGET=17.0
+export IPHONEOS_DEPLOYMENT_TARGET=18.0
 T=$CARGO_TARGET_DIR
 
 (cd core && cargo build --release --lib)
