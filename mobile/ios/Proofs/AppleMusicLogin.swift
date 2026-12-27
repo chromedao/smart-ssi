@@ -8,7 +8,7 @@ import MusicKit
 enum AppleMusicLogin {
     enum Failure: LocalizedError {
         case denied
-        var errorDescription: String? { "Smart-SSI needs access to Apple Music to see what you listen to." }
+        var errorDescription: String? { "Chromes needs access to Apple Music to see what you listen to." }
     }
 
     /// Songs in one library page (the API's maximum), and the page proven.

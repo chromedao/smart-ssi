@@ -3,18 +3,25 @@ import SwiftUI
 private let green = Color(red: 0, green: 1, blue: 0.255)
 
 /// What the rows of the Me tab open.
-enum MePage: String, Identifiable { case news, privacy, key, phone, delete; var id: String { rawValue } }
+enum MePage: String, Identifiable {
+    case news, privacy, phone, delete
+    #if PROOFS
+    case key
+    #endif
+    var id: String { rawValue }
+}
 
 struct MeSheet: View {
     let page: MePage
     @ObservedObject var account: HubAccount
-    let did: String
+    let model: BadgeModel
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             switch page {
             case .news: NewsPage(account: account).modifier(Titled(title: "Notifications", close: { dismiss() }))
+            #if PROOFS
             case .privacy: words("Privacy", [
                 ("When you prove a skill", "Chrome DAO receives only the facts you agree to share on the last screen. Never the passwords, the e-mail or the private data of the account you prove."),
                 ("How it knows they are true", "Your phone proves them itself, with a notary that co-signs without seeing the content."),
@@ -23,7 +30,7 @@ struct MeSheet: View {
                 ("It is only yours", "It was made on this phone when you first opened the app, and it signs your skills. It is kept in your iCloud Keychain, encrypted end to end: there is nothing to write down."),
                 ("Still a test", "Skills are recorded on Solana's test network for now. They move to the main one before the public release."),
             ]) {
-                Section { Text(did).font(.footnote.monospaced()).textSelection(.enabled) } header: { Text("Your identity") } footer: {
+                Section { Text(model.did).font(.footnote.monospaced()).textSelection(.enabled) } header: { Text("Your identity") } footer: {
                     Text("Your skills are written for this name, made from your key. It belongs to no company, and anyone can check it on Solana.")
                 }
             }
@@ -32,6 +39,17 @@ struct MeSheet: View {
                 ("Without it", "Install Chromes and verify your account again: the skill moves to the new phone, and the old one stops working."),
                 ("Your Chromes", "Sign in as you do here. The Chromes you built stay on this phone."),
             ]) { EmptyView() }
+            #else
+            case .privacy: words("Privacy", [
+                ("What the app reads", "Your player in the Hub: its name, its Chromes, its Ring, and what it found and learned in the game."),
+                ("What stays on this phone", "The Chromes you build, and the video of your card until you share it."),
+                ("What we never do", "No ads, no tracking. Notifications stay off until you turn one on."),
+            ]) { Section { Link("Read the whole policy", destination: privacyURL) } footer: { Text("What is kept, why and for how long. Opens in Safari.") } }
+            case .phone: words("A new iPhone?", [
+                ("Sign in again", "Install Chromes and sign in as you do here: your Chromes, your skills and your Ring are there."),
+                ("What does not follow", "The Chromes you built stay on this phone."),
+            ]) { EmptyView() }
+            #endif
             case .delete: DeleteAccount(account: account, close: { dismiss() })
             }
         }
