@@ -3,12 +3,15 @@ options:
   bundleIdPrefix: xyz.chromedao
   deploymentTarget:
     iOS: "18.0"
+# Two versions of one app (same bundle id): SmartSSI has everything and goes to TestFlight; ChromesStore leaves Proofs
+# (GitHub, Apple Music, the key, Solana) out of the build and goes to the App Store.
 targets:
   SmartSSI:
     type: application
     platform: iOS
     sources:
       - SmartSSI
+      - Proofs
       - Generated/smart_ssi_mobile.swift
     dependencies:
       - framework: SmartSSICore.xcframework
@@ -18,7 +21,7 @@ targets:
       properties:
         CFBundleDisplayName: Chromes
         CFBundleName: Chromes
-        NSAppleMusicUsageDescription: Smart-SSI reads the genres of a 100-song sample of your library, and how many songs it holds, to make your listener skill. It does not read song titles, artists or albums.
+        NSAppleMusicUsageDescription: Chromes reads the genres of a 100-song sample of your library, and how many songs it holds, to make your listener skill. It does not read song titles, artists or albums.
         NSPhotoLibraryAddUsageDescription: Chromes saves the video of your card to your photos when you ask for it.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -33,7 +36,7 @@ targets:
           UIColorName: LaunchBlack
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: Smart-SSI connects to a development notary and issuer on your local network.
+        NSLocalNetworkUsageDescription: Chromes connects to a development notary and issuer on your local network.
     entitlements:
       path: SmartSSI/SmartSSI.entitlements
       properties:
@@ -44,14 +47,57 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.chromedao.smartssi
-        MARKETING_VERSION: 0.12.0
-        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: "0.13.2"
+        # Above the store's number, so testers keep this version.
+        CURRENT_PROJECT_VERSION: 2
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
         OTHER_LDFLAGS: "-lc++"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PROOFS
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
       configs:
         Debug:
           "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+  ChromesStore:
+    type: application
+    platform: iOS
+    sources:
+      - path: SmartSSI
+        excludes: [Info.plist]
+      - Store
+    info:
+      path: Store/Info.plist
+      properties:
+        CFBundleDisplayName: Chromes
+        CFBundleName: Chromes
+        NSPhotoLibraryAddUsageDescription: Chromes saves the video of your card to your photos when you ask for it.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NFCReaderUsageDescription: Chromes reads your Chrome Ring when you hold it to your iPhone, to wake it and to make it yours.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Dark
+        UILaunchScreen:
+          UIColorName: LaunchBlack
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_NAME: SmartSSI
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.chromedao.smartssi
+        CODE_SIGN_ENTITLEMENTS: SmartSSI/SmartSSI.entitlements
+        MARKETING_VERSION: "0.13.2"
+        CURRENT_PROJECT_VERSION: 1
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+      configs:
+        Debug:
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+schemes:
+  SmartSSI: {build: {targets: {SmartSSI: all}}}
+  ChromesStore: {build: {targets: {ChromesStore: all}}}

@@ -69,6 +69,33 @@ import simd
         check(abs(h.side) < 0.03, "straight again, straight is straight")
         for _ in 0..<2400 { h.feel(0.7, 1 / 60) }
         check(abs(h.side) < 0.05, "held slanted for long, that is the floor")
+
+        /// Seconds of one mood, and all it says.
+        func said(_ v: inout Voice, _ seconds: Float, _ mood: Voice.Mood) -> [Voice.Line] {
+            (0..<Int(seconds * 60)).compactMap { _ in v.step(1 / 60, mood)?.line }
+        }
+        var v = Voice()
+        check(said(&v, 5, .init()).isEmpty, "left alone, it says nothing")
+        let giggles = said(&v, 1.7, .init(tickle: 1, laughing: 0.5))
+        check(giggles == [.giggle, .giggle], "tickled, it giggles, one after the other")
+        check(said(&v, 3, .init(tickle: 1, laughing: 2.5)).allSatisfy { $0 == .laugh }, "for long, it laughs out loud")
+        check(v.say(.ouch)?.line == .ouch, "a fall cuts a laugh short")
+        check(v.say(.oh) == nil && v.say(.ouch) == nil, "but nothing cuts the ouch")
+        v = Voice()
+        check(said(&v, 6, .init(panic: 1)) == [.whoa], "held tilted, it cries out once, not all along")
+        _ = said(&v, 1, .init())
+        check(said(&v, 1, .init(panic: 1)) == [.whoa], "and again the next time")
+        v = Voice()
+        check(said(&v, 1, .init(dizzy: 0.9, busy: true)).isEmpty && said(&v, 4, .init(dizzy: 0.9)) == [.dizzy], "dizzy, it moans once, when it is on its feet")
+        v = Voice()
+        check(said(&v, 6, .init(bliss: 1)).count == 3, "stroked, it hums now and then")
+        v = Voice()
+        var takes: [Int] = []
+        for _ in 0..<40 { if let one = v.say(.giggle) { takes.append(one.take) }; _ = said(&v, 1, .init()) }
+        check(takes.count == 40 && zip(takes, takes.dropFirst()).allSatisfy { $0 != $1 } && Set(takes) == [1, 2, 3], "never the same laugh twice in a row")
+        for line in Voice.Line.allCases {
+            check((1...line.takes).allSatisfy { FileManager.default.fileExists(atPath: "SmartSSI/Chrome/Voice/Voice-\(line.rawValue)-\($0).m4a") }, "\(line.rawValue): its takes are there")
+        }
         exit(bad == 0 ? 0 : 1)
     }
 }

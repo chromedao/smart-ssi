@@ -61,6 +61,8 @@ struct Face {
     private var left: Float = 0
     private var next = Float.random(in: 2...5)
     private var alone: Float = 0
+    /// The jaw follows the voice: how much it leads, and where it is.
+    private var talk: Float = 0, jaw: Float = 0
     /// Breathing phase, radians; the body breathes with it.
     private(set) var breath: Float = 0
 
@@ -131,8 +133,20 @@ struct Face {
         }
     }
 
+    /// `loud`: the voice right now, 0 to 1, or nil when it says nothing.
+    mutating func speak(_ dt: Float, _ loud: Float?) {
+        talk += ((loud == nil ? 0 : 1) - talk) * (1 - exp(-14 * dt))
+        let want = loud ?? 0
+        jaw += (want - jaw) * (1 - exp(-(want > jaw ? 45 : 30) * dt))
+    }
+
     /// A shape's weight: overshoot stays within what the sculpt can do (a corner may also turn down).
     func weight(_ muscle: Muscle) -> Float {
+        if muscle == .Open, talk > 0.01 { return min(1.05, max(0, self[.Open] * (1 - 0.8 * talk) + 0.85 * jaw * talk)) }
+        return shape(muscle)
+    }
+
+    private func shape(_ muscle: Muscle) -> Float {
         min(1.05, max(muscle == .CornerR || muscle == .CornerL ? -0.4 : 0, self[muscle]))
     }
 }

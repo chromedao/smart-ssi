@@ -498,6 +498,9 @@ final class ChromeStage: ObservableObject, StageSet {
                 self?.touch.play(feel)
                 self?.know()
             }
+            touch.warm()
+            chrome.onSay = { [weak self] line, take in self?.touch.say(line, take) }
+            chrome.heard = { [weak self] in self?.touch.heard }
             try await light(chrome)
             camera.camera.fieldOfViewInDegrees = Self.fov
             camera.camera.fieldOfViewOrientation = .vertical

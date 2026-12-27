@@ -70,7 +70,7 @@ struct MeTab: View {
                 .frame(height: 70).ignoresSafeArea().allowsHitTesting(false).frame(height: 0, alignment: .bottom)
         }
         .toolbar(showing ? .hidden : .visible, for: .tabBar)
-        .sheet(item: $page) { MeSheet(page: $0, account: account, did: model.did) }
+        .sheet(item: $page) { MeSheet(page: $0, account: account, model: model) }
         .fullScreenCover(item: $reel.shown) { ReelPage(film: $0) }
         .sensoryFeedback(.impact(flexibility: .soft), trigger: showing)
         .sensoryFeedback(.success, trigger: reel.shown?.id) { _, now in now != nil }
@@ -234,17 +234,21 @@ struct MeTab: View {
                 }
                 row("hand.raised", "Privacy", "What we see, and what we never see") { page = .privacy }
             }
+            #if PROOFS
             section("YOUR SKILLS ARE SAFE") {
                 row("key", "Your key", "Saved in your iCloud Keychain") { page = .key }
                 line
                 row("iphone", "A new iPhone?", "How to find everything again") { page = .phone }
             }
+            #else
+            section("YOUR IPHONE") { row("iphone", "A new iPhone?", "How to find everything again") { page = .phone } }
+            #endif
             section("CHROMES") {
                 Link(destination: discordURL) { Line(icon: "bubble.left.and.bubble.right", label: "Discord", under: "Ask, or just say hello", end: "arrow.up.right") }
             }
             if account.signedIn {
                 section("ACCOUNT") {
-                    row("rectangle.portrait.and.arrow.right", "Sign out", "Your skills stay on this phone", end: nil) { leaving = true }
+                    row("rectangle.portrait.and.arrow.right", "Sign out", "The Chromes you built stay on this phone", end: nil) { leaving = true }
                         .confirmationDialog("Sign out of the Hub on this iPhone?", isPresented: $leaving, titleVisibility: .visible) {
                             Button("Sign out", role: .destructive) { account.signOut() }
                         }
@@ -252,18 +256,11 @@ struct MeTab: View {
                     row("trash", "Delete my account", tint: .red) { page = .delete }
                 }
             }
-            #if DEBUG
+            #if DEBUG && PROOFS
             DevelopmentPanel(model: model)
             #endif
-            VStack(spacing: 0) {
-                HStack(spacing: 24) {
-                    Link("White paper", destination: whitePaperURL).frame(minHeight: 44)
-                    Link("Source code", destination: sourceCodeURL).frame(minHeight: 44)
-                }
-                .font(.footnote).tint(dim)
-                Text("Chromes \(info("CFBundleShortVersionString")) (\(info("CFBundleVersion")))").font(.caption2.monospaced()).foregroundStyle(dim)
-            }
-            .frame(maxWidth: .infinity).padding(.top, 18)
+            Text("Chromes \(info("CFBundleShortVersionString")) (\(info("CFBundleVersion")))").font(.caption2.monospaced()).foregroundStyle(dim)
+                .frame(maxWidth: .infinity).padding(.top, 30)
         }
     }
 

@@ -22,6 +22,11 @@ final class ChromeFigure {
     private(set) var nerves = Nerves()
     enum Feel { case slipped, landed, tickled, tapped(Zone), cross }
     var onFeel: ((Feel) -> Void)?
+    private var voice = Voice()
+    /// Says it, in that take; how loud it is right now comes back, 0 to 1, or nil once it is silent.
+    var onSay: ((Voice.Line, Int) -> Void)?
+    var heard: (() -> Float?)?
+    private var hummed = false
     private var giggled: Float = 0
     /// Hip to knee, knee to ankle.
     private var thigh: Float = 0.35, shin: Float = 0.35
@@ -420,13 +425,21 @@ final class ChromeFigure {
         guard calmBody || !nerves.tap(zone) else {
             face.react(.cross, for: 2)
             onFeel?(.cross)
+            say(.hmph)
             return
         }
         switch zone {
-        case .head: face.react([.surprise, .wink, .grin].randomElement()!, for: 0.7)
-        case .belly: face.react([.ouch, .laugh].randomElement()!, for: 0.8)
+        case .head:
+            face.react([.surprise, .wink, .grin].randomElement()!, for: 0.7)
+            say(.oh)
+        case .belly:
+            let hurt = Bool.random()
+            face.react(hurt ? .ouch : .laugh, for: 0.8)
+            say(hurt ? .ouch : .giggle)
         case .hand: face.react(.grin, for: 2)
-        case .leg: face.react(.surprise, for: 0.9)
+        case .leg:
+            face.react(.surprise, for: 0.9)
+            say(.oh)
         }
         onFeel?(.tapped(zone))
     }
@@ -443,6 +456,13 @@ final class ChromeFigure {
 
     /// On its feet and calm, at once.
     func compose() { (balance, side) = (Balance(), 0); nerves.rest() }
+
+    private func say(_ line: Voice.Line) { speak(voice.say(line)) }
+    private func speak(_ said: (line: Voice.Line, take: Int)?) {
+        guard let said else { return }
+        hummed = said.line.hummed
+        onSay?(said.line, said.take)
+    }
 
     /// The mood that goes with what the body feels.
     private func feel(_ dt: Float) {
@@ -465,11 +485,13 @@ final class ChromeFigure {
         switch fell {
         case .slipped: onFeel?(.slipped)
         case .landed:
-            if nerves.tickle < 0.3 { face.react(.ouch, for: 0.9) }
+            if nerves.tickle < 0.3 { face.react(.ouch, for: 0.9); say(.ouch) }
             onFeel?(.landed)
         case .up: face.react([.smirk, .laugh, .proud].randomElement()!, for: 1.5)
         case nil: break
         }
+        speak(voice.step(dt, .init(tickle: nerves.tickle, laughing: nerves.laughing, bliss: nerves.bliss, dizzy: nerves.dizzy,
+                                   panic: kit == nil ? balance.panic : 0, busy: balance.busy)))
     }
 
     #if DEBUG
@@ -492,6 +514,7 @@ final class ChromeFigure {
         feel(dt)
         let felt = nerves.step(dt), sit = balance.sit, panic = balance.panic, stride = balance.stride
         face.step(dt, facing: facing, touched: finger != nil)
+        face.speak(dt, hummed ? nil : heard?())
         eyes.step(dt, focus: want - look, held: finger != nil)
         if hop >= 0 {
             hop += dt / 0.55
