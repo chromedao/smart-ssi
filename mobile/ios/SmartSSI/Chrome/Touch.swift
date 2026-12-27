@@ -48,14 +48,18 @@ final class Grip {
     }
 }
 
+/// How every sound of the app is heard: over the player's own music, and even when the phone is on silent.
+enum Sound {
+    static func open() { try? AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers) }
+}
+
 /// What the player's hand and ears get back.
 @MainActor
 final class Touch {
     private let soft = UIImpactFeedbackGenerator(style: .soft), light = UIImpactFeedbackGenerator(style: .light)
     private let heavy = UIImpactFeedbackGenerator(style: .heavy), rigid = UIImpactFeedbackGenerator(style: .rigid)
     private lazy var sounds: [String: AVAudioPlayer] = {
-        // Under the player's own music, and silent when the phone is.
-        try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        Sound.open()
         var all: [String: AVAudioPlayer] = [:]
         for name in ["Thud", "Pop"] {
             guard let url = Bundle.main.url(forResource: name, withExtension: "m4a"), let player = try? AVAudioPlayer(contentsOf: url) else { continue }

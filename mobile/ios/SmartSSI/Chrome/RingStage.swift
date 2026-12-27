@@ -51,7 +51,7 @@ final class RingStage: ObservableObject, StageSet {
         flash = 0
         if !calm { speed += 7 }
         guard let url = Bundle.main.url(forResource: "RingWake", withExtension: "m4a") else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        Sound.open()
         player = try? AVAudioPlayer(contentsOf: url)
         player?.play()
     }

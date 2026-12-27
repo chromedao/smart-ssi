@@ -107,7 +107,7 @@ final class MedalStage: ObservableObject, StageSet {
         medals[id]?.flash = 0
         turn(id, 15)
         guard let url = Bundle.main.url(forResource: "RingWake", withExtension: "m4a") else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        Sound.open()
         player = try? AVAudioPlayer(contentsOf: url)
         player?.play()
     }
