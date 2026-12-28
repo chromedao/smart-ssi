@@ -1,16 +1,15 @@
 import SwiftUI
 import UserNotifications
 
-/// What the app may ring the phone for, the same four topics as in the Hub (lib/push/topics.ts).
+/// What the app may ring the phone for, the same three topics as in the Hub (lib/push/topics.ts).
 enum Topic: String, CaseIterable, Identifiable {
-    case skin, ending, outbid, news
+    case skin, ending, news
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .skin: "New skin on sale"
-        case .ending: "Auction ending soon"
-        case .outbid: "Someone outbids you"
+        case .skin: "New skin to win"
+        case .ending: "Last hours to win it"
         case .news: "News of the Hub"
         }
     }
@@ -18,8 +17,7 @@ enum Topic: String, CaseIterable, Identifiable {
     var line: String {
         switch self {
         case .skin: "A Chrome arrives at the Skin Shop"
-        case .ending: "15 minutes before the hammer falls"
-        case .outbid: "On a skin you bid for"
+        case .ending: "While the ranking can still change"
         case .news: "New places, new chapters"
         }
     }
