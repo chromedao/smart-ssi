@@ -13,7 +13,11 @@ final class MedalStage: ObservableObject, StageSet {
     /// Which medals, and the symbol of each.
     private let ids: [(id: String, symbol: String)]
 
-    init(_ ids: [(id: String, symbol: String)]) { self.ids = ids }
+    /// Those that show a question mark until they are earned.
+    private let secret: Set<String>
+    private var mark: MeshResource?
+
+    init(_ ids: [(id: String, symbol: String)], secret: Set<String> = []) { (self.ids, self.secret) = (ids, secret) }
 
     @Published private(set) var ready = false
     @Published private(set) var failed = false
@@ -31,6 +35,8 @@ final class MedalStage: ObservableObject, StageSet {
 
     private struct Medal {
         let body: Entity, name: String
+        /// The shape of its symbol, which a secret one shows only once it is earned.
+        var own: MeshResource?
         var rim: ModelEntity, symbol: ModelEntity, line: ModelEntity, scene: ModelEntity
         /// Its pictures on the wall, made when it is first lit, and those it wears now.
         var small: MedalPaint.Pictures?, worn: MedalPaint.Pictures?
@@ -153,6 +159,7 @@ final class MedalStage: ObservableObject, StageSet {
             let code = try RingCode()
             self.code = code
             let rim = try mesh("Rim"), clips = try mesh("Clips"), dish = try mesh("Dish"), back = try mesh("Back")
+            mark = try mesh("Skill_secret")
             let line = try mesh("Line"), pane = try mesh("Scene")
             let paints = try await MedalPaint(rim: rim)
             (self.paints, large) = (paints, try paints.pictures(1024))
@@ -169,6 +176,7 @@ final class MedalStage: ObservableObject, StageSet {
                     part.components.set(ImageBasedLightReceiverComponent(imageBasedLight: sky))
                     medal.body.addChild(part)
                 }
+                medal.own = medal.symbol.model?.mesh
                 medal.slot = slots[one.id] ?? .zero
                 medal.goal = goals[one.id] ?? 0
                 medal.level = medal.goal
@@ -298,6 +306,7 @@ final class MedalStage: ObservableObject, StageSet {
         medal.symbol.model?.materials = [face]
 
         (medal.line.isEnabled, medal.scene.isEnabled) = (lit, lit)
+        if secret.contains(medal.name), let mark, let own = medal.own { medal.symbol.model?.mesh = lit ? own : mark }
         if changed {
             (medal.worn, medal.fresh) = (wear, true)
             if let wear {

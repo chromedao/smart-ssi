@@ -13,16 +13,23 @@ struct Skill: Identifiable {
     /// For a skill of the Hub: its name there, how to learn it, and what the player did.
     var game: (id: String, how: String, done: String)?
 
+    /// Not named before it is found.
+    private(set) var secret = false
+
     var available: Bool { source?.status == .available }
 
     /// What the phone can check today, then what holders vote on.
     static let ready = sources.filter { $0.status == .available }.map(Skill.init)
     static let next = sources.filter { $0.status == .proposed }.map(Skill.init)
     /// Playing the Hub builds skills: these are the Hub's own (lib/skills.ts), and it says which are learnt.
+    func name(_ learnt: Bool) -> String { secret && !learnt ? "Not found yet" : title }
+
     static let hub = [
         Skill("wingsuit", "Wingsuit", "Find the wingsuit, jump off the Hub and fly back.", "You jumped off the Hub and flew back."),
-        Skill("bicycle", "Bicycle", "Something waits under the Hub, for whoever goes deep enough.", "You built it with your own hands, under THE FALL."),
         Skill("freefall", "Free fall", "Fall 1500 m down THE FALL in one go.", "You fell 1500 m in one go."),
+        Skill("lighteater", "The Light-eater", "Beat what waits 1800 m down THE FALL.", "You beat it, and your Ring fires its light."),
+        Skill("bicycle", "Bicycle", "Something waits under the Hub, for whoever goes deep enough.", "You built it with your own hands, under THE FALL.", secret: true),
+        Skill("rockstar", "Rockstar", "Something waits under the Hub, for whoever goes deep enough.", "Someone in the Bubbles taught you, step by step.", secret: true),
     ]
     static let all = ready + hub + next
 
@@ -31,7 +38,8 @@ struct Skill: Identifiable {
         source?.family.flatMap(model.badge) != nil || (game != nil && player?.skills?.contains { $0.id == game?.id } == true)
     }
 
-    private init(_ name: String, _ title: String, _ how: String, _ done: String) {
+    private init(_ name: String, _ title: String, _ how: String, _ done: String, secret: Bool = false) {
+        self.secret = secret
         (id, self.title, symbol, game) = ("hub.\(name)", title, name, (name, how, done))
     }
 
@@ -46,7 +54,7 @@ struct SkillsTab: View {
     @ObservedObject var model: BadgeModel
     @ObservedObject var account: HubAccount
     let front: Bool
-    @StateObject private var stage = MedalStage(Skill.all.map { ($0.id, $0.symbol) })
+    @StateObject private var stage = MedalStage(Skill.all.map { ($0.id, $0.symbol) }, secret: Set(Skill.all.filter(\.secret).map(\.symbol)))
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var open: Skill?
     @State private var showing = false
@@ -188,7 +196,7 @@ struct SkillsTab: View {
             VStack(spacing: 0) {
                 Color.clear.aspectRatio(1, contentMode: .fit).frame(maxWidth: big ? 158 : 92)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("wall")) } action: { stage.place(skill.id, $0) }
-                Text(badge?.title ?? skill.title)
+                Text(badge?.title ?? skill.name(has(skill)))
                     .font(big ? .subheadline.monospaced().bold() : .caption.monospaced()).foregroundStyle(big || has(skill) ? .white : dim)
                     .padding(.top, big ? 16 : 10)
                 if big, let source = skill.source {
@@ -201,7 +209,7 @@ struct SkillsTab: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(badge?.title ?? skill.title)
+        .accessibilityLabel(badge?.title ?? skill.name(has(skill)))
         .accessibilityValue(has(skill) ? "Earned" : skill.available || (skill.game != nil && hubTells) ? "Not earned yet" : "Coming later")
         .accessibilityAddTraits(.isButton)
     }
@@ -310,7 +318,7 @@ private struct SkillPage: View {
         }
     }
 
-    private var title: String { badge?.title ?? skill.title }
+    private var title: String { badge?.title ?? skill.name(learnt != nil) }
 
     private var foot: some View {
         VStack(spacing: 0) {

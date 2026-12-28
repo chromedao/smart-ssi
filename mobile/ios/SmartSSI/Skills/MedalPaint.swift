@@ -12,6 +12,7 @@ final class MedalPaint {
         "wingsuit": (0, 0x4F7BFF, 0xFF8FB0), "bicycle": (1, 0xFFB21A, 0x37D67A), "freefall": (2, 0x5A2BFF, 0x23E0FF),
         "developer": (3, 0x00D18F, 0xB8F01C), "listener": (4, 0xFF2E4D, 0x8A1FD0), "passport": (5, 0x7A3CFF, 0x22C8EE),
         "dao": (6, 0xFF5FC4, 0x2FE0D0), "athlete": (7, 0xFF4326, 0xFFB03A), "gamer": (8, 0x6A35FF, 0xFF35B0), "chess": (9, 0xA3123F, 0xFFB638),
+        "rockstar": (10, 0xA6E58C, 0xB05CFF), "lighteater": (11, 0xFF8A1F, 0xFF4FA0),
     ]
 
     private struct Look {
