@@ -138,7 +138,8 @@ struct MyRingTab: View {
             if let notice = rings.notice { line(notice) } else if let words = words(ring) { line(words) }
             if !account.signedIn {
                 button("SIGN IN", busy: account.signingIn) { account.signIn() }
-            } else if RingReader.available, ring.map({ !$0.awake && !$0.blocked }) ?? true {
+            } else if RingReader.available, ring?.blocked != true {
+                // Awake already or not: it connects, and plays its show, as often as the player likes.
                 button("HOLD MY RING", busy: rings.busy) { rings.hold() }
             } else if rings.busy {
                 ProgressView().tint(.white)

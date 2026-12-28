@@ -110,13 +110,16 @@ final class Rings: ObservableObject {
             return
         }
         busy = true
-        defer { busy = false }
+        defer {
+            busy = false
+            // Another contact came in meanwhile: it is read now.
+            if let next = self.contact, next != contact { Task { await ask() } }
+        }
         var body = ["e": contact.e, "c": contact.c]
         body["code"] = code
         do {
             let met: Met = account.signedIn
                 ? try await account.authorized("POST", body, at: "ring/contact") : try await account.call("POST", "ring/contact", body)
-            // Another contact came in meanwhile: it is read next.
             guard contact == self.contact else { return }
             settle(met)
         } catch {
