@@ -94,7 +94,7 @@ final class HubAccount: ObservableObject {
     private struct Goodbye: Decodable { var appleByHand: Bool }
     struct BeforeDeleting: Decodable { var walletKey: Bool; var apple: Bool }
     private struct Bodies: Decodable { struct One: Decodable { var id: Int; var look: Look }; var bodies: [One] }
-    enum Trouble: Error { case signedOut, refused(String) }
+    enum Trouble: Error { case signedOut, refused(String, Int = 0) }
 
     /// Signs this phone in for thirty days, renewed at each use. In the keychain, on this phone only.
     private var device: String?
@@ -317,7 +317,7 @@ final class HubAccount: ObservableObject {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401, path != "token" { throw Trouble.signedOut }
         guard status == 200 else {
-            throw Trouble.refused((try? JSONDecoder().decode(Refusal.self, from: data))?.error ?? "The Hub did not answer as expected. Try again in a moment.")
+            throw Trouble.refused((try? JSONDecoder().decode(Refusal.self, from: data))?.error ?? "The Hub did not answer as expected. Try again in a moment.", status)
         }
         return try JSONDecoder().decode(Answer.self, from: data)
     }
@@ -326,7 +326,7 @@ final class HubAccount: ObservableObject {
     private static let line = URLSession(configuration: .ephemeral)
 
     func words(_ error: Error) -> String {
-        if case Trouble.refused(let text) = error { return text }
+        if case Trouble.refused(let text, _) = error { return text }
         if case Trouble.signedOut = error { return "You are signed out. Sign in again." }
         if error is URLError { return "The Hub did not answer. Check your connection, then try again." }
         return "Something went wrong. Try again."

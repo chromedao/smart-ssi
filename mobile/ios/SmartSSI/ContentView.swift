@@ -50,7 +50,7 @@ struct ContentView: View {
         .onChange(of: model.tab, initial: true) { _, tab in stage.asleep = tab != .chrome && tab != .me }
         #if DEBUG
         // Development: `-ring "<link>"` at launch plays a contact (scripts/make-ring.mjs in the Hub writes one).
-        .task { if UserDefaults.standard.string(forKey: "rings") != nil { model.tab = .ring } }
+        .task { if UserDefaults.standard.string(forKey: "rings") != nil || RingReader.pretend != nil { model.tab = .ring } }
         .task { if let link = UserDefaults.standard.string(forKey: "ring").flatMap(URL.init(string:)) { open(link) } }
         #endif
     }

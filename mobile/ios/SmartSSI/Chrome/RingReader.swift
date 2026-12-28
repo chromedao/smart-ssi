@@ -24,7 +24,12 @@ final class RingReader: NSObject, NFCNDEFReaderSessionDelegate {
     private var session: NFCNDEFReaderSession?
     private var found: ((URL) -> Void)?, ended: (() -> Void)?
 
+    #if DEBUG
+    static let pretend = UserDefaults.standard.string(forKey: "nfc").flatMap(URL.init(string:))
+    static var available: Bool { NFCNDEFReaderSession.readingAvailable || pretend != nil }
+    #else
     static var available: Bool { NFCNDEFReaderSession.readingAvailable }
+    #endif
 
     /// True once the sheet is asked for; `ended` when the system closes it.
     func read(_ found: @escaping (URL) -> Void, ended: @escaping () -> Void) -> Bool {
