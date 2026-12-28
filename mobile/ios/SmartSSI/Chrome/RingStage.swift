@@ -1,10 +1,10 @@
-import AVFoundation
 import RealityKit
 import SwiftUI
 import simd
 
 /// The Ring in polished chrome with its black clips (Ring/Ring.usdz, built by mobile/scripts/build-ring-usdz.mjs).
-/// Awake, the groove round its waist is lit and the code engraved inside runs.
+/// The code engraved inside runs for as long as the Ring is the player's: faintly while it sleeps, in full light once it
+/// is awake, with the groove round its waist. When it connects, RingShow plays.
 @MainActor
 final class RingStage: ObservableObject, StageSet {
     let set = Entity()
@@ -14,23 +14,30 @@ final class RingStage: ObservableObject, StageSet {
     var asleep = false
     var calm = false
     var aspect: Float = 0.46
-    /// How lit it is: 0 asleep, 1 awake.
+    /// The show is on: the page makes room for it.
+    @Published private(set) var showing = false
+    /// Someone looks at it from near: the words would be written on the metal.
+    @Published private(set) var near = false
+    /// Half of what the screen shows, from top to bottom, when nothing is near.
+    private var tall: Float { max(1.25 / aspect, 1.6) }
+    /// How lit it is, 0 to 1: the groove, and the code.
     private var glow: Float = 0, glowGoal: Float = 0
-    /// Seconds since it woke; negative when nothing happens.
+    private var ink: Float = 0, inkGoal: Float = 0
+    /// Seconds since it woke with less motion asked for; negative when nothing happens.
     private var flash: Float = -1
-    private var painted: Float = -1
+    /// The clock of the show; negative when it is not on.
+    private var clock: Float = -1
+    private var painted = SIMD2<Float>(-1, -1)
 
     private let ring = Entity()
     private var lit: (line: ModelEntity, code: ModelEntity)?
     private var code: RingCode?
-    /// How close the camera is to the code inside, 0 to 1.
-    private var peek: Float = 0
+    private var sparks: RingSparks?
     private let inner = PointLight()
     let camera = PerspectiveCamera()
     private var seconds: Float = 0
-    private var spin: Float = 0, speed: Float = 0, tilt: Float = 0
-    private var dragging = false, dragged: CGSize = .zero
-    private var player: AVAudioPlayer?
+    private var hand = RingHand(), dragged: CGSize?, pinching = false
+    private let feel = RingFeel()
 
     /// The code goes twelve times round.
     private static let round: MaterialParameters.Texture.Sampler = {
@@ -43,17 +50,40 @@ final class RingStage: ObservableObject, StageSet {
 
     private static let green = SIMD3<Float>(0, 1, 0.255)
 
-    func light(_ on: Bool) { glowGoal = on ? 1 : 0 }
+    enum Light { case off, asleep, awake }
 
-    /// The moment it wakes: a burst of light, half a turn and three soft notes. Silent when the phone is.
-    func wake() {
-        glowGoal = 1
-        flash = 0
-        if !calm { speed += 7 }
-        guard let url = Bundle.main.url(forResource: "RingWake", withExtension: "m4a") else { return }
-        Sound.open()
-        player = try? AVAudioPlayer(contentsOf: url)
-        player?.play()
+    func light(_ light: Light) {
+        glowGoal = light == .awake ? 1 : 0
+        inkGoal = light == .awake ? 1 : light == .asleep ? 0.34 : 0
+    }
+
+    /// It has just connected. With less motion asked for: a burst of light and three soft notes, and nothing moves.
+    func connect() {
+        guard ready else { return }
+        guard !calm else {
+            flash = 0
+            feel.play("RingWake")
+            return
+        }
+        (clock, showing) = (0, true)
+        feel.show()
+    }
+
+    /// The player has seen enough: straight to the way out, behind its white.
+    func skip() {
+        guard clock >= 0, clock < RingShow.out - 0.1 else { return }
+        clock = RingShow.out
+        feel.stop()
+        feel.play("RingWake")
+    }
+
+    /// The page has gone.
+    func leave() {
+        asleep = true
+        if clock >= 0 { feel.stop() }
+        (clock, showing) = (-1, false)
+        if dragged != nil || pinching { hand.unpinch() }
+        (dragged, pinching) = (nil, false)
     }
 
     func build() async {
@@ -85,7 +115,8 @@ final class RingStage: ObservableObject, StageSet {
             satin.normal = .init(texture: .init(try await TextureResource(named: "RingLogoNormal", in: .main, options: .init(semantic: .normal))))
             _ = try paint("Logo", satin)
             _ = try paint("Wall", metal(0.05, 0.62, 0))
-            code = try RingCode()
+            let code = try RingCode()
+            self.code = code
             lit = (try paint("Light", UnlitMaterial(color: .black)), try paint("Code", UnlitMaterial(color: .black)))
 
             ring.addChild(model)
@@ -93,6 +124,10 @@ final class RingStage: ObservableObject, StageSet {
             inner.light.attenuationRadius = 3
             ring.addChild(inner)
             set.addChild(ring)
+            let sparks = try await RingSparks(code: code.texture)
+            set.addChild(sparks.set)
+            ring.addChild(sparks.tunnel)
+            self.sparks = sparks
             let sky = Entity()
             sky.components.set(ImageBasedLightComponent(source: .single(try await EnvironmentResource(equirectangular: Self.studio(), withName: "ring-studio")), intensityExponent: 0.6))
             set.addChild(sky)
@@ -114,77 +149,147 @@ final class RingStage: ObservableObject, StageSet {
         for child in entity.children { receive(child, sky) }
     }
 
-    func step(_ dt: Float) {
+    func step(_ delta: Float) {
         guard !asleep else { return }
+        // A slow frame must not skip the burst.
+        let dt = min(delta, 0.05)
         seconds += dt
-        if !dragging {
-            spin += speed * dt
-            speed *= exp(-2.2 * dt)
-            // Left alone, it comes back with its logo in front.
-            if abs(speed) < 0.6 {
-                let home = (spin / (2 * .pi)).rounded() * 2 * .pi
-                spin += (home - spin) * (1 - exp(-1.6 * dt))
-            }
-            tilt *= exp(-1.6 * dt)
-        }
-        let sway: Float = calm || dragging ? 0 : 1
-        ring.orientation = simd_quatf(angle: 0.44 + tilt + sin(seconds * 0.55) * 0.035 * sway, axis: [1, 0, 0])
-            * simd_quatf(angle: spin + sin(seconds * 0.4) * 0.16 * sway, axis: [0, 1, 0])
-        ring.position.y = sin(seconds * 0.8) * 0.018 * sway
-
         glow += (glowGoal - glow) * (1 - exp(-2.4 * dt))
-        var level = glow * (calm ? 0.8 : 0.8 + 0.12 * sin(seconds * 1.7))
-        if flash >= 0 {
-            flash += dt
-            level += 3.2 * min(1, flash / 0.12) * exp(-2.6 * max(0, flash - 0.12))
-            if flash > 5 { flash = -1 }
+        ink += (inkGoal - ink) * (1 - exp(-2.4 * dt))
+        #if DEBUG
+        // Development: `-ringAt 0.7,3.2` at launch holds the show at those seconds, one after the other, and keeps a
+        // picture of each in the app's Documents.
+        if let at = Self.stops.first {
+            clock = at
+            held += 1
+            if held == 24 {
+                StageView.photo { image in
+                    try? image?.pngData()?.write(to: .documentsDirectory.appending(path: "ring-\(at).png"))
+                    Self.stops.removeFirst()
+                    self.held = 0
+                    if Self.stops.isEmpty { self.clock = -1; print("[ring] pictures done") }
+                }
+            }
         }
-        shine(level)
-        // The code inside comes alive with it: a rush as it wakes, then the Hub's own pace. It is still while it sleeps.
-        let rush = flash >= 0 ? 2.2 * exp(-1.1 * flash) : 0
-        code?.step(dt, speed: calm ? 0 : glow < 0.02 ? 0 : glow * (1 + rush))
-        let near: Float = flash >= 0 && flash < 3.2 && !calm && !dragging ? 1 : 0
-        peek += (near - peek) * (1 - exp(-(near > peek ? 2.6 : 1.5) * dt))
+        #endif
+        let on = clock >= 0
+        let show = RingShow.at(clock)
 
-        // The whole Ring, whatever the shape of the screen.
-        let half = tan(Float(22) * .pi / 360)
-        let away = max(1.25 / aspect, 1.6) / half * (1 - 0.42 * peek)
-        let height = -0.12 + 0.3 * peek
-        camera.look(at: [0, height, 0], from: [0, height, away], relativeTo: nil)
+        // Where it stands, breathing a little; then what the hand made of it.
+        if on { hand.back(dt, 7) } else { hand.step(dt) }
+        let notch = Int(hand.travel / RingHand.notch)
+        quiet -= dt
+        if notch != notches, quiet <= 0 {
+            // Fainter as its swing dies.
+            feel.click(hand.held ? 0.8 : min(0.8, 0.15 + simd_length(hand.swing) / 9))
+            (notches, quiet) = (notch, 0.045)
+        }
+        let sway: Float = calm || on || hand.held ? 0 : 1
+        calmed += (sway - calmed) * (1 - exp(-3 * dt))
+        let breath = simd_quatf(angle: sin(seconds * 0.55) * 0.035 * calmed, axis: [1, 0, 0]) * show.turn * simd_quatf(angle: sin(seconds * 0.4) * 0.16 * calmed, axis: [0, 1, 0])
+        ring.orientation = hand.turn * breath
+        ring.position.y = sin(seconds * 0.8) * 0.018 * calmed
+        ring.scale = SIMD3(repeating: show.scale)
+
+        if on {
+            shine(show.light, show.light)
+            code?.step(dt, speed: show.pace)
+        } else {
+            let pulse: Float = calm ? 0.8 : 0.8 + 0.12 * sin(seconds * 1.7)
+            var burst: Float = 0
+            if flash >= 0 {
+                flash += dt
+                burst = 3.2 * min(1, flash / 0.12) * exp(-2.6 * max(0, flash - 0.12))
+                if flash > 5 { flash = -1 }
+            }
+            shine(glow * pulse + burst, ink * pulse + burst)
+            // It dreams while it sleeps.
+            code?.step(dt, speed: ink < 0.02 ? 0 : ink * (calm ? 0.3 : 1))
+        }
+
+        // The whole Ring, whatever the shape of the screen; the show takes the camera nearer, and through it.
+        let away = tall / tan(Float(22) * .pi / 360)
+        if !on { hand.watch(dt, stands: ring.orientation, wide: tall * aspect / hand.zoom) }
+        if hand.zoom > 1.4, !near { near = true } else if hand.zoom < 1.25, near { near = false }
+        let still = simd_clamp((show.far - 0.05) / 0.5, 0, 1)
+        var eye = SIMD3<Float>(hand.aim.x, hand.aim.y - 0.12 * still, away * show.far / hand.zoom - show.past)
+        let t = seconds * 60
+        eye += SIMD3(sin(t * 0.9) + sin(t * 1.7), sin(t * 1.3) + sin(t * 2.1), 0) * 0.5 * show.shake
+        camera.camera.fieldOfViewInDegrees = show.lens
+        camera.look(at: eye - [0, 0, 1], from: eye, relativeTo: nil)
+        sparks?.step(clock, show, camera: eye)
+
+        if on {
+            clock += dt
+            if showing, clock > RingShow.words { showing = false }
+            if clock >= RingShow.end { clock = -1 }
+        }
     }
 
-    private func shine(_ level: Float) {
-        guard let lit, abs(level - painted) > 0.004 else { return }
-        painted = level
+    /// The last notch that clicked, and how long before the next one may.
+    private var notches = 0, quiet: Float = 0
+    /// How much of its breathing is left while it is held.
+    private var calmed: Float = 0
+    #if DEBUG
+    private static var stops = (UserDefaults.standard.string(forKey: "ringAt") ?? "").split(separator: ",").compactMap { Float($0) }
+    private var held = 0
+    #endif
+
+    private func shine(_ level: Float, _ text: Float) {
+        guard let lit, simd_reduce_max(simd_abs(SIMD2(level, text) - painted)) > 0.004 else { return }
+        painted = [level, text]
         // The light runs out of green before it runs out of strength: past 1 it turns white.
-        let over = max(0, level - 1) * 0.28
-        let c = simd_min(Self.green * min(1, level) + over, SIMD3(repeating: 1))
+        func over(_ x: Float) -> Float { max(0, x - 1) * 0.28 }
+        let c = simd_min(Self.green * min(1, level) + over(level), SIMD3(repeating: 1))
         let color = UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1)
         lit.line.model?.materials = [UnlitMaterial(color: color)]
         lit.line.isEnabled = level > 0.02
-        inner.light.intensity = 9000 * level
+        inner.light.intensity = 9000 * max(level, text * 0.7)
         if let code {
             var engraved = UnlitMaterial()
-            let on = min(1, level), base = SIMD3<Float>(0.16, 0.17, 0.2)
-            let tone = simd_min(base * (1 - on) + SIMD3(0.35, 1, 0.5) * on + over, SIMD3(repeating: 1))
+            let on = min(1, text), base = SIMD3<Float>(0.16, 0.17, 0.2)
+            let tone = simd_min(base * (1 - on) + SIMD3(0.35, 1, 0.5) * on + over(text), SIMD3(repeating: 1))
             engraved.color = .init(tint: UIColor(red: CGFloat(tone.x), green: CGFloat(tone.y), blue: CGFloat(tone.z), alpha: 1))
             engraved.blending = .transparent(opacity: .init(scale: 1, texture: .init(code.texture, sampler: Self.round)))
             lit.code.model?.materials = [engraved]
         }
     }
 
-    func drag() -> some Gesture {
+    /// Any way at all under one finger, nearer under two.
+    func touch() -> some Gesture { drag().simultaneously(with: pinch()) }
+
+    private func drag() -> some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { [weak self] value in
-                guard let self else { return }
-                if !self.dragging { (self.dragging, self.dragged, self.speed) = (true, .zero, 0) }
-                self.spin += Float(value.translation.width - self.dragged.width) * 0.011
-                self.tilt = min(0.55, max(-0.38, self.tilt + Float(value.translation.height - self.dragged.height) * 0.005))
-                self.dragged = value.translation
+                guard let self, clock < 0 else { return }
+                // Where a finger stands when the other lands or leaves is no movement.
+                if let from = dragged, !pinching {
+                    hand.drag(Float(value.translation.width - from.width), Float(value.translation.height - from.height))
+                }
+                dragged = value.translation
             }
             .onEnded { [weak self] value in
-                self?.dragging = false
-                self?.speed = min(9, max(-9, Float(value.velocity.width) * 0.011))
+                guard let self, dragged != nil else { return }
+                dragged = nil
+                if !pinching { hand.release(Float(value.velocity.width), Float(value.velocity.height)) }
+            }
+    }
+
+    private func pinch() -> some Gesture {
+        MagnifyGesture(minimumScaleDelta: 0.01)
+            .onChanged { [weak self] value in
+                guard let self, clock < 0 else { return }
+                let before = hand.stretched
+                pinching = true
+                let at = SIMD2(Float(value.startAnchor.x) - 0.5, 0.5 - Float(value.startAnchor.y)) * 2
+                hand.pinch(Float(value.magnification), at: SIMD2(at.x * aspect, at.y) * tall)
+                // It has come to the end of its run.
+                if hand.stretched, !before { feel.click(0.6) }
+            }
+            .onEnded { [weak self] _ in
+                guard let self, pinching else { return }
+                (pinching, dragged) = (false, nil)
+                hand.unpinch()
             }
     }
 

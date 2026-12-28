@@ -170,7 +170,7 @@ struct MeTab: View {
                     Circle().strokeBorder(AngularGradient(colors: [.white, .gray, Color(white: 0.2), .white, .gray, .white], center: .center), lineWidth: 5).frame(width: 30, height: 30)
                         .shadow(color: ring.awake && !ring.blocked ? green.opacity(0.7) : .clear, radius: 7)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Ring #\(ring.number)").font(.subheadline.monospaced().bold()).foregroundStyle(.white)
+                        Text("Ring #\(String(ring.number))").font(.subheadline.monospaced().bold()).foregroundStyle(.white)
                         Text(ring.blocked ? "Blocked" : ring.awake ? "Awake today" : "Asleep").font(.footnote).foregroundStyle(ring.awake && !ring.blocked ? green : dim)
                     }
                 }
