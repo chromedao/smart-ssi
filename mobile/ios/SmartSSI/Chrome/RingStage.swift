@@ -16,6 +16,10 @@ final class RingStage: ObservableObject, StageSet {
     var aspect: Float = 0.46
     /// The show is on: the page makes room for it.
     @Published private(set) var showing = false
+    /// Someone looks at it from near: the words would be written on the metal.
+    @Published private(set) var near = false
+    /// Half of what the screen shows, from top to bottom, when nothing is near.
+    private var tall: Float { max(1.25 / aspect, 1.6) }
     /// How lit it is, 0 to 1: the groove, and the code.
     private var glow: Float = 0, glowGoal: Float = 0
     private var ink: Float = 0, inkGoal: Float = 0
@@ -32,7 +36,7 @@ final class RingStage: ObservableObject, StageSet {
     private let inner = PointLight()
     let camera = PerspectiveCamera()
     private var seconds: Float = 0
-    private var hand = RingHand(), dragged: CGSize?
+    private var hand = RingHand(), dragged: CGSize?, pinching = false
     private let feel = RingFeel()
 
     /// The code goes twelve times round.
@@ -77,7 +81,9 @@ final class RingStage: ObservableObject, StageSet {
     func leave() {
         asleep = true
         if clock >= 0 { feel.stop() }
-        (clock, showing, dragged) = (-1, false, nil)
+        (clock, showing) = (-1, false)
+        if dragged != nil || pinching { hand.unpinch() }
+        (dragged, pinching) = (nil, false)
     }
 
     func build() async {
@@ -202,9 +208,11 @@ final class RingStage: ObservableObject, StageSet {
         }
 
         // The whole Ring, whatever the shape of the screen; the show takes the camera nearer, and through it.
-        let away = max(1.25 / aspect, 1.6) / tan(Float(22) * .pi / 360)
+        let away = tall / tan(Float(22) * .pi / 360)
+        if !on { hand.watch(dt, stands: ring.orientation, wide: tall * aspect / hand.zoom) }
+        if hand.zoom > 1.4, !near { near = true } else if hand.zoom < 1.25, near { near = false }
         let still = simd_clamp((show.far - 0.05) / 0.5, 0, 1)
-        var eye = SIMD3<Float>(0, -0.12 * still, away * show.far - show.past)
+        var eye = SIMD3<Float>(hand.aim.x, hand.aim.y - 0.12 * still, away * show.far / hand.zoom - show.past)
         let t = seconds * 60
         eye += SIMD3(sin(t * 0.9) + sin(t * 1.7), sin(t * 1.3) + sin(t * 2.1), 0) * 0.5 * show.shake
         camera.camera.fieldOfViewInDegrees = show.lens
@@ -247,19 +255,41 @@ final class RingStage: ObservableObject, StageSet {
         }
     }
 
-    /// Any way at all, under one finger.
-    func drag() -> some Gesture {
+    /// Any way at all under one finger, nearer under two.
+    func touch() -> some Gesture { drag().simultaneously(with: pinch()) }
+
+    private func drag() -> some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { [weak self] value in
                 guard let self, clock < 0 else { return }
-                let from = dragged ?? .zero
-                hand.drag(Float(value.translation.width - from.width), Float(value.translation.height - from.height))
+                // Where a finger stands when the other lands or leaves is no movement.
+                if let from = dragged, !pinching {
+                    hand.drag(Float(value.translation.width - from.width), Float(value.translation.height - from.height))
+                }
                 dragged = value.translation
             }
             .onEnded { [weak self] value in
                 guard let self, dragged != nil else { return }
                 dragged = nil
-                hand.release(Float(value.velocity.width), Float(value.velocity.height))
+                if !pinching { hand.release(Float(value.velocity.width), Float(value.velocity.height)) }
+            }
+    }
+
+    private func pinch() -> some Gesture {
+        MagnifyGesture(minimumScaleDelta: 0.01)
+            .onChanged { [weak self] value in
+                guard let self, clock < 0 else { return }
+                let before = hand.stretched
+                pinching = true
+                let at = SIMD2(Float(value.startAnchor.x) - 0.5, 0.5 - Float(value.startAnchor.y)) * 2
+                hand.pinch(Float(value.magnification), at: SIMD2(at.x * aspect, at.y) * tall)
+                // It has come to the end of its run.
+                if hand.stretched, !before { feel.click(0.6) }
+            }
+            .onEnded { [weak self] _ in
+                guard let self, pinching else { return }
+                (pinching, dragged) = (false, nil)
+                hand.unpinch()
             }
     }
 

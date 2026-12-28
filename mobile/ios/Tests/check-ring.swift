@@ -67,6 +67,43 @@ struct CheckRing {
         check("it waits before going back", !hand.home)
         for _ in 0..<Int(6 / step) { hand.step(step) }
         check("then it is back", hand.home, "\(hand.turn)")
+        hand = RingHand()
+        hand.pinch(1.5); hand.pinch(2)
+        check("two fingers bring it nearer", abs(hand.zoom - 2) < 0.001, "\(hand.zoom)")
+        hand.unpinch(); hand.pinch(1.2)
+        check("and nearer again from there", abs(hand.zoom - 2.4) < 0.001, "\(hand.zoom)")
+        hand.drag(100, 0)
+        check("near, a finger turns it finely", abs(hand.travel - 100 * RingHand.grip / 2.4) < 0.001)
+        hand.pinch(50)
+        check("it does not come through the glass", hand.stretched && hand.zoom < RingHand.nearest * 1.2, "\(hand.zoom)")
+        hand.unpinch()
+        for _ in 0..<Int(1 / step) { hand.step(step) }
+        check("it settles as near as it goes", abs(hand.zoom - RingHand.nearest) < 0.01, "\(hand.zoom)")
+        for _ in 0..<Int(9 / step) { hand.step(step) }
+        check("it leaves time to look", abs(hand.zoom - RingHand.nearest) < 0.01)
+        for _ in 0..<Int(7 / step) { hand.step(step) }
+        check("then it is whole again", hand.home, "\(hand.zoom)")
+        hand.pinch(2, at: [0.6, -0.4])
+        check("it comes near where the fingers are", simd_length(hand.aim - [0.3, -0.2]) < 0.001, "\(hand.aim)")
+        hand.unpinch(); hand = RingHand(); hand.pinch(2.6); hand.unpinch()
+        var empty: Float = 0
+        for k in 0..<3000 {
+            hand.drag(sin(Float(k) * 0.013) * 3, cos(Float(k) * 0.021) * 3)
+            hand.watch(step, stands: hand.turn, wide: 1.25 / hand.zoom)
+            guard k > 60 else { continue }
+            let near = (0..<96).map { k -> Float in
+                let turn = Float(k) / 96 * 2 * .pi, point = hand.turn.act([sin(turn), 0, cos(turn)]) * 0.93
+                return simd_length(SIMD2(point.x, point.y) - hand.aim)
+            }.min() ?? 9
+            empty = max(empty, near / (1.25 / hand.zoom))
+        }
+        check("from near there is always some of it to see", empty < 0.8, "\(empty)")
+        hand = RingHand()
+        hand.pinch(0.2)
+        check("it is never small", hand.zoom > 0.5 && hand.stretched)
+        hand.unpinch()
+        for _ in 0..<Int(1 / step) { hand.step(step) }
+        check("it comes back from there", abs(hand.zoom - 1) < 0.01, "\(hand.zoom)")
         exit(failed == 0 ? 0 : 1)
     }
 }

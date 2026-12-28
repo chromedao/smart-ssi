@@ -160,13 +160,24 @@ struct RingHand {
     private(set) var travel: Float = 0
     static let notch: Float = .pi / 10
     private var alone: Float = 100
+    /// How much nearer two fingers brought it, and what it was when they landed.
+    private(set) var zoom: Float = 1
+    private var pinched: (zoom: Float, aim: SIMD2<Float>)?
+    /// Where the eye looks, off the middle of the Ring: it is an unit across, or nearly.
+    private(set) var aim = SIMD2<Float>.zero
+    static let nearest: Float = 3.4
+    /// Seconds before it goes back: someone looking at it from near is given longer.
+    private var wait: Float = RingHand.patience
+    /// As near as it goes, or as far: one more step only stretches.
+    var stretched: Bool { zoom > Self.nearest || zoom < 1 }
     /// How far it turns under a finger, radians a point; seconds before it goes back.
-    static let grip: Float = 0.0105, patience: Float = 5
+    static let grip: Float = 0.0105, patience: Float = 5, study: Float = 12
 
-    var home: Bool { abs(turn.real) > 0.99999 && simd_length(swing) < 0.01 }
+    var home: Bool { abs(turn.real) > 0.99999 && simd_length(swing) < 0.01 && abs(zoom - 1) < 0.01 }
 
-    /// A finger moving right turns it about the vertical, moving down about the horizontal: what is under it follows.
-    private static func about(_ x: Float, _ y: Float) -> SIMD3<Float> { [y * grip, x * grip, 0] }
+    /// A finger moving right turns it about the vertical, moving down about the horizontal: what is under it follows,
+    /// from near as from far.
+    private func about(_ x: Float, _ y: Float) -> SIMD3<Float> { SIMD3(y, x, 0) * Self.grip / max(1, zoom) }
 
     private mutating func roll(_ by: SIMD3<Float>) {
         let angle = simd_length(by)
@@ -177,22 +188,65 @@ struct RingHand {
 
     mutating func drag(_ x: Float, _ y: Float) {
         (held, swing, alone) = (true, .zero, 0)
-        roll(Self.about(x, y))
+        roll(about(x, y))
     }
 
     mutating func release(_ x: Float, _ y: Float) {
         (held, alone) = (false, 0)
-        swing = Self.about(x, y)
+        wait = zoom > 1.05 ? Self.study : Self.patience
+        swing = about(x, y)
         let speed = simd_length(swing)
         if speed > 14 { swing *= 14 / speed }
     }
 
+    /// Two fingers, this many times further apart than when they landed, there: what is between them stays between
+    /// them. `there` is measured as if nothing was near. Past either end it gives a little.
+    mutating func pinch(_ by: Float, at there: SIMD2<Float> = .zero) {
+        let from = pinched ?? (zoom, aim)
+        pinched = from
+        (held, swing, alone) = (true, .zero, 0)
+        let asked = from.zoom * max(by, 0.01)
+        zoom = asked > Self.nearest ? Self.nearest * (1.18 - 0.18 * exp(1 - asked / Self.nearest)) : asked < 1 ? 1 - 0.25 * (1 - asked) : asked
+        aim = from.aim + there * (1 / from.zoom - 1 / zoom)
+        rein()
+    }
+
+    /// Never further from the middle than coming nearer allows.
+    private mutating func rein() {
+        let most = max(0, 1 - 1 / zoom) * 1.3, far = simd_length(aim)
+        if far > most { aim *= most / max(far, 1e-6) }
+    }
+
+    /// From near, one could be left looking through its hole at nothing: the eye keeps some of the Ring before it.
+    /// `stands` is how the Ring stands, `wide` half of what the screen shows of it across.
+    mutating func watch(_ dt: Float, stands: simd_quatf, wide: Float) {
+        rein()
+        guard zoom > 1.02 else { return }
+        let across = stands.act([1, 0, 0]) * 0.93, along = stands.act([0, 0, 1]) * 0.93
+        var best = SIMD2<Float>.zero, least = Float.infinity
+        for k in 0..<48 {
+            let turn = Float(k) / 48 * 2 * .pi, point = across * sin(turn) + along * cos(turn)
+            let off = SIMD2(point.x, point.y) - aim, gap = simd_length(off)
+            // The one facing us, and the lower one, when it is all the same.
+            let cost = gap - point.z * 0.02 - point.y * -0.01
+            if cost < least { (least, best) = (cost, off) }
+        }
+        let gap = simd_length(best), free = wide * 0.45
+        if gap > free { aim += best / gap * (gap - free) * (1 - exp(-9 * dt)) }
+    }
+
+    mutating func unpinch() {
+        pinched = nil
+        release(0, 0)
+    }
+
     mutating func step(_ dt: Float) {
         guard !held else { return }
+        if stretched { zoom += (simd_clamp(zoom, 1, Self.nearest) - zoom) * (1 - exp(-11 * dt)) }
         roll(swing * dt)
         swing *= exp(-1.7 * dt)
         alone += dt
-        if alone > Self.patience { back(dt, 2.2 * RingShow.ease((alone - Self.patience) / 1.2)) }
+        if alone > wait { back(dt, 2.2 * RingShow.ease((alone - wait) / 1.2)) }
     }
 
     /// Towards its place, by the shorter way.
@@ -200,5 +254,7 @@ struct RingHand {
         swing *= exp(-rate * dt)
         let near = turn.real < 0 ? simd_quatf(vector: -turn.vector) : turn
         turn = simd_slerp(near, simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), 1 - exp(-rate * dt))
+        zoom += (1 - zoom) * (1 - exp(-rate * dt))
+        aim *= exp(-rate * dt)
     }
 }

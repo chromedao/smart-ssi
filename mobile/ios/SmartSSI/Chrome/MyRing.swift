@@ -23,7 +23,7 @@ struct MyRingTab: View {
                 .opacity(stage.ready ? (ring?.blocked == true ? 0.45 : 1) : 0)
                 .animation(.easeOut(duration: 0.5), value: stage.ready)
                 .animation(.easeInOut(duration: 0.4), value: ring?.blocked)
-                .gesture(stage.drag())
+                .gesture(stage.touch())
                 // Touched, it plays its show again; touched during the show, it goes to the end.
                 .onTapGesture {
                     if stage.showing { stage.skip() } else if ring.map({ $0.awake && !$0.blocked }) == true { stage.connect() }
@@ -34,7 +34,7 @@ struct MyRingTab: View {
             .ignoresSafeArea()
             .accessibilityElement()
             .accessibilityLabel("The Chrome Ring, in 3D")
-            .accessibilityHint("Drag to turn it any way.")
+            .accessibilityHint("Drag to turn it any way, pinch to look closer.")
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -50,9 +50,10 @@ struct MyRingTab: View {
                 foot(ring)
             }
             .padding(20)
-            .opacity(stage.showing ? 0 : 1)
-            .allowsHitTesting(!stage.showing)
+            .opacity(stage.showing || stage.near ? 0 : 1)
+            .allowsHitTesting(!stage.showing && !stage.near)
             .animation(.easeInOut(duration: 0.45), value: stage.showing)
+            .animation(.easeInOut(duration: 0.25), value: stage.near)
             .animation(.snappy(duration: 0.35), value: rings.all)
             .animation(.snappy(duration: 0.25), value: rings.notice)
         }
