@@ -22,17 +22,19 @@ struct RingContact: Equatable {
 @MainActor
 final class RingReader: NSObject, NFCNDEFReaderSessionDelegate {
     private var session: NFCNDEFReaderSession?
-    private var found: ((URL) -> Void)?
+    private var found: ((URL) -> Void)?, ended: (() -> Void)?
 
     static var available: Bool { NFCNDEFReaderSession.readingAvailable }
 
-    func read(_ found: @escaping (URL) -> Void) {
-        guard session == nil else { return }
-        self.found = found
+    /// True once the sheet is asked for; `ended` when the system closes it.
+    func read(_ found: @escaping (URL) -> Void, ended: @escaping () -> Void) -> Bool {
+        guard session == nil else { return true }
+        (self.found, self.ended) = (found, ended)
         let session = NFCNDEFReaderSession(delegate: self, queue: .main, invalidateAfterFirstRead: true)
         session.alertMessage = "Hold your Ring to the top of your iPhone."
         self.session = session
         session.begin()
+        return true
     }
 
     nonisolated func readerSessionDidBecomeActive(_ session: NFCNDEFReaderSession) {}
@@ -43,6 +45,9 @@ final class RingReader: NSObject, NFCNDEFReaderSessionDelegate {
     }
 
     nonisolated func readerSession(_ session: NFCNDEFReaderSession, didInvalidateWithError error: Error) {
-        MainActor.assumeIsolated { (self.session, found) = (nil, nil) }
+        MainActor.assumeIsolated {
+            ended?()
+            (self.session, found, ended) = (nil, nil, nil)
+        }
     }
 }

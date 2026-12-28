@@ -24,17 +24,22 @@ struct MyRingTab: View {
                 .animation(.easeOut(duration: 0.5), value: stage.ready)
                 .animation(.easeInOut(duration: 0.4), value: ring?.blocked)
                 .gesture(stage.drag())
+                // Touched, it plays its show again; touched during the show, it goes to the end.
+                .onTapGesture {
+                    if stage.showing { stage.skip() } else if ring.map({ $0.awake && !$0.blocked }) == true { stage.connect() }
+                }
                 .onAppear { stage.aspect = Float(box.size.width / max(1, box.size.height)) }
                 .onChange(of: box.size) { _, size in stage.aspect = Float(size.width / max(1, size.height)) }
             }
             .ignoresSafeArea()
             .accessibilityElement()
             .accessibilityLabel("The Chrome Ring, in 3D")
+            .accessibilityHint("Drag to turn it any way.")
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("THE CHROME RING").font(.caption.monospaced()).foregroundStyle(green)
-                        Text(ring.map { "Ring #\($0.number)" } ?? "My Ring")
+                        Text(ring.map { "Ring #\(String($0.number))" } ?? "My Ring")
                             .font(.largeTitle.monospaced().bold()).foregroundStyle(.white).contentTransition(.numericText())
                     }
                     Spacer(minLength: 12)
@@ -45,39 +50,49 @@ struct MyRingTab: View {
                 foot(ring)
             }
             .padding(20)
+            .opacity(stage.showing ? 0 : 1)
+            .allowsHitTesting(!stage.showing)
+            .animation(.easeInOut(duration: 0.45), value: stage.showing)
             .animation(.snappy(duration: 0.35), value: rings.all)
             .animation(.snappy(duration: 0.25), value: rings.notice)
         }
         .task(id: account.player?.ring) { await rings.refresh() }
         .onAppear { stage.asleep = false; stage.calm = reduceMotion }
-        .onDisappear { stage.asleep = true }
+        .onDisappear { stage.leave() }
         .onChange(of: reduceMotion) { _, calm in stage.calm = calm }
         .onChange(of: scene) { _, now in if now == .active { Task { await rings.refresh() } } }
-        .onChange(of: ring.map { $0.awake && !$0.blocked } ?? false, initial: true) { _, on in stage.light(on) }
-        // Woken by the contact that opened the app: the light waits for the Ring to be on stage.
-        .task(id: Moment(woken: rings.woken, ready: stage.ready)) {
-            guard rings.woken > celebrated, stage.ready else { return }
-            celebrated = rings.woken
-            try? await Task.sleep(for: .milliseconds(250))
-            stage.wake()
+        .toolbar(stage.showing ? .hidden : .visible, for: .tabBar)
+        .onChange(of: light(ring), initial: true) { _, light in stage.light(light) }
+        // The show waits for the Ring to be on stage, and for the system's sheet to be out of the way.
+        .task(id: Moment(connected: rings.connected, open: stage.ready && scene == .active && !rings.reading && !rings.asking)) {
+            guard rings.connected > celebrated, stage.ready, scene == .active, !rings.reading, !rings.asking else { return }
+            let gone = Date().timeIntervalSince(rings.read)
+            try? await Task.sleep(for: .seconds(max(0.45, 1.5 - gone)))
+            guard !Task.isCancelled else { return }
+            celebrated = rings.connected
+            stage.connect()
         }
-        .sensoryFeedback(.success, trigger: rings.woken)
         .sheet(isPresented: $rings.asking) { LinkRing(rings: rings) }
         .sheet(item: $rings.parting) { PartingCode(parting: $0) }
-        .confirmationDialog("Block Ring #\(ring?.number ?? 0)?", isPresented: $losing, titleVisibility: .visible) {
+        .confirmationDialog("Block Ring #\(String(ring?.number ?? 0))?", isPresented: $losing, titleVisibility: .visible) {
             Button("Block it", role: .destructive) { rings.decide(.block) }
         } message: {
             Text("It stops waking, and nobody can take it. You can unblock it when you find it.")
         }
-        .confirmationDialog("Give Ring #\(ring?.number ?? 0) away?", isPresented: $giving, titleVisibility: .visible) {
+        .confirmationDialog("Give Ring #\(String(ring?.number ?? 0)) away?", isPresented: $giving, titleVisibility: .visible) {
             Button("Make a code") { rings.decide(.give) }
         } message: {
             Text("You get a code to hand over with it. The Ring stays yours until someone uses that code.")
         }
     }
 
-    private struct Moment: Equatable { let woken: Int, ready: Bool }
+    private struct Moment: Equatable { let connected: Int, open: Bool }
     @State private var celebrated = 0
+
+    private func light(_ ring: RealRing?) -> RingStage.Light {
+        guard let ring, !ring.blocked else { return .off }
+        return ring.awake ? .awake : .asleep
+    }
 
     private func menu(_ ring: RealRing) -> some View {
         Menu {
@@ -106,7 +121,7 @@ struct MyRingTab: View {
             HStack(spacing: 8) {
                 ForEach(all) { one in
                     let on = one.number == rings.ring?.number
-                    Button("#\(one.number)") { rings.shown = one.number }
+                    Button("#\(String(one.number))") { rings.shown = one.number }
                         .font(.callout.monospaced()).foregroundStyle(on ? .black : .white)
                         .padding(.horizontal, 14).frame(minHeight: 44)
                         .background(on ? green : .white.opacity(0.1), in: Capsule())
@@ -140,7 +155,7 @@ struct MyRingTab: View {
         if ring.blocked { return "Blocked. It wakes for nobody." }
         if ring.giving { return "Waiting for its next owner. It is still yours." }
         let days = ring.days == 1 ? "1 day" : "\(ring.days) days"
-        return ring.awake ? "Awake today. \(days) so far." : "Asleep. Hold it to the top of your iPhone to wake it."
+        return ring.awake ? "Connected. \(days) awake." : "Asleep. Hold it to the top of your iPhone to wake it."
     }
 
     private func line(_ text: String) -> some View {
@@ -216,7 +231,7 @@ private struct PartingCode: View {
                         .accessibilityLabel(parting.code.map(String.init).joined(separator: " "))
                     ShareLink(item: parting.code) { Label("Send the code", systemImage: "square.and.arrow.up") }
                 } footer: {
-                    Text("Give it with Ring #\(parting.number), only to its next owner. It shows once. The Ring stays yours until the code is used, and you can change your mind before that.")
+                    Text("Give it with Ring #\(String(parting.number)), only to its next owner. It shows once. The Ring stays yours until the code is used, and you can change your mind before that.")
                 }
             }
             .navigationTitle("The code for its next owner")

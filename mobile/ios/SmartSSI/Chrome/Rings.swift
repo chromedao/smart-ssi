@@ -26,8 +26,11 @@ final class Rings: ObservableObject {
     @Published var asking = false
     /// The code of a Ring being given away, shown once.
     @Published var parting: Parting?
-    /// Goes up when a Ring wakes.
-    @Published private(set) var woken = 0
+    /// Goes up each time a Ring of the player's connects, already awake today or not.
+    @Published private(set) var connected = 0
+    /// The system's own sheet is up, and when it last went.
+    @Published private(set) var reading = false
+    private(set) var read = Date.distantPast
     /// A Ring touched this phone since the app opened: its tab stays, signed in or not.
     @Published private(set) var met = false
 
@@ -43,12 +46,21 @@ final class Rings: ObservableObject {
         enum State: String, Decodable { case yours, free, taken, blocked }
         var state: State
         var number: Int?
-        var woke: Bool?
         var mine: Bool?
         var rings: [RealRing]?
     }
 
-    init(account: HubAccount) { self.account = account }
+    init(account: HubAccount) {
+        self.account = account
+        #if DEBUG
+        // Development: `-rings demo` at launch shows a Ring that is awake, without the Hub; `-rings asleep` one that is not,
+        // `-rings show` one that has just connected.
+        if let demo = UserDefaults.standard.string(forKey: "rings") {
+            (all, met) = ([RealRing(number: 9001, blocked: false, awake: demo != "asleep", days: 12, giving: false)], true)
+            if demo == "show" { connected = 1 }
+        }
+        #endif
+    }
 
     var ring: RealRing? { all?.first { $0.number == shown } ?? all?.first }
     /// Kept while the player signs in.
@@ -67,12 +79,15 @@ final class Rings: ObservableObject {
     /// The account changed hands: another player's Rings are not shown.
     func turn() async {
         (all, shown, asking, parting) = (nil, nil, false, nil)
-        if account.signedIn, waiting { await read() } else { notice = nil; await refresh() }
+        if account.signedIn, waiting { await ask() } else { notice = nil; await refresh() }
     }
 
     func hold() {
         notice = nil
-        reader.read { [weak self] url in self?.meet(url) }
+        reading = reader.read { [weak self] url in self?.meet(url) } ended: { [weak self] in
+            self?.read = Date()
+            self?.reading = false
+        }
     }
 
     /// True when the link is a Ring's.
@@ -84,11 +99,11 @@ final class Rings: ObservableObject {
         self.contact = contact
         met = true
         notice = nil
-        Task { await read() }
+        Task { await ask() }
         return true
     }
 
-    private func read(code: String? = nil) async {
+    private func ask(code: String? = nil) async {
         guard let contact, !busy else { return }
         guard contact.fresh else {
             notice = "That took more than five minutes. Hold your Ring to the phone again."
@@ -118,7 +133,7 @@ final class Rings: ObservableObject {
             asking = false
             all = met.rings
             shown = met.number
-            if met.woke == true { woken += 1 } else { notice = "Already awake today. Come back tomorrow." }
+            connected += 1
         case .free:
             if account.signedIn { asking = true } else { notice = "This Ring is genuine, and it is nobody's yet. Sign in to make it yours." }
         case .taken:
@@ -129,7 +144,7 @@ final class Rings: ObservableObject {
         if account.signedIn, met.state == .taken || met.state == .blocked { contact = nil }
     }
 
-    func link(_ code: String) { Task { await read(code: code) } }
+    func link(_ code: String) { Task { await ask(code: code) } }
 
     func decide(_ decision: Decision) {
         guard let ring, !busy else { return }
