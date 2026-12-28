@@ -23,13 +23,19 @@ struct Skill: Identifiable {
     let title: String
     /// How to learn it, and what the player did.
     let how: String, done: String
+    /// Not named before it is found.
+    var secret = false
     /// Its shape in Medals.usdz.
     var symbol: String { id }
 
+    func name(_ learnt: Bool) -> String { secret && !learnt ? "Not found yet" : title }
+
     static let hub = [
         Skill(id: "wingsuit", title: "Wingsuit", how: "Find the wingsuit, jump off the Hub and fly back.", done: "You jumped off the Hub and flew back."),
-        Skill(id: "bicycle", title: "Bicycle", how: "Something waits under the Hub, for whoever goes deep enough.", done: "You built it with your own hands, under THE FALL."),
         Skill(id: "freefall", title: "Free fall", how: "Fall 1500 m down THE FALL in one go.", done: "You fell 1500 m in one go."),
+        Skill(id: "lighteater", title: "The Light-eater", how: "Beat what waits 1800 m down THE FALL.", done: "You beat it, and your Ring fires its light."),
+        Skill(id: "bicycle", title: "Bicycle", how: "Something waits under the Hub, for whoever goes deep enough.", done: "You built it with your own hands, under THE FALL.", secret: true),
+        Skill(id: "rockstar", title: "Rockstar", how: "Something waits under the Hub, for whoever goes deep enough.", done: "Someone in the Bubbles taught you, step by step.", secret: true),
     ]
 
     /// The same names as in the TestFlight version (Proofs/MySkills.swift), which has proofs too.
@@ -45,7 +51,7 @@ struct SkillsTab: View {
     @ObservedObject var model: BadgeModel
     @ObservedObject var account: HubAccount
     let front: Bool
-    @StateObject private var stage = MedalStage(Skill.all.map { ($0.id, $0.symbol) })
+    @StateObject private var stage = MedalStage(Skill.all.map { ($0.id, $0.symbol) }, secret: Set(Skill.all.filter(\.secret).map(\.symbol)))
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var open: Skill?
     @State private var touched = 0
@@ -151,7 +157,7 @@ struct SkillsTab: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("wall")) } action: { stage.place(skill.id, $0) }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(has ? "LEARNED" : "TO LEARN").font(.caption2.monospaced()).foregroundStyle(has ? green : dim)
-                    Text(skill.title).font(.title3.monospaced().bold()).foregroundStyle(.white)
+                    Text(skill.name(has)).font(.title3.monospaced().bold()).foregroundStyle(.white)
                     Text(has ? skill.done : skill.how).font(.subheadline).foregroundStyle(dim)
                 }
                 .multilineTextAlignment(.leading)
@@ -204,7 +210,7 @@ private struct SkillPage: View {
                     .contentShape(Rectangle())
                     .gesture(stage.drag())
                     .accessibilityElement()
-                    .accessibilityLabel("\(skill.title) medal, in 3D")
+                    .accessibilityLabel("\(skill.name(learnt != nil)) medal, in 3D")
                     .padding(.top, -8)
                 words
                 if learnt == nil { button("PLAY THE HUB") { openURL(HubAccount.hub) } }
@@ -219,7 +225,7 @@ private struct SkillPage: View {
     private var words: some View {
         ScrollView {
             VStack(spacing: 8) {
-                Text(skill.title).font(.title.monospaced().bold()).foregroundStyle(.white).padding(.bottom, 18)
+                Text(skill.name(learnt != nil)).font(.title.monospaced().bold()).foregroundStyle(.white).padding(.bottom, 18)
                 Text(learnt == nil ? "HOW TO LEARN IT" : "LEARNED IN THE GAME").font(.caption.monospaced()).foregroundStyle(green).padding(.bottom, 4)
                 Text(learnt == nil ? skill.how : skill.done).foregroundStyle(.white)
                 if let day = learnt?.day {

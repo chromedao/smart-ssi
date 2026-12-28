@@ -144,6 +144,17 @@ const pawn = () => {
   const half = [[0, 0.46], [0.09, 0.44], [0.15, 0.38], [0.172, 0.3], [0.15, 0.23], [0.11, 0.18], [0.2, 0.15], [0.2, 0.09], [0.1, 0.07], [0.115, -0.08], [0.16, -0.2], [0.24, -0.28], [0.3, -0.32], [0.3, -0.44], [0, -0.44]];
   return poly(...half.map(([x, y]) => [-x, y]), ...half.slice(1, -1).reverse());
 };
+/** One fist in the air, a knee on the floor. Drawn in an 800 px square, its corners rounded. */
+const dancer = () => {
+  const at = ([x, y]) => [(x - 400) / 403, (400 - y) / 403];
+  const soft = (ring) => { for (let k = 0; k < 3; k += 1) ring = ring.flatMap((p, i) => { const q = ring[(i + 1) % ring.length]; return [0.25, 0.75].map((t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }); return ring; };
+  const body = poly(...soft([
+    [264, 172], [300, 168], [302, 200], [310, 268], [358, 331], [392, 335], [480, 378], [492, 396], [484, 416], [432, 440], [430, 450], [508, 449], [525, 460], [523, 550],
+    [545, 562], [543, 586], [484, 589], [479, 575], [479, 491], [398, 492], [360, 576], [344, 588], [246, 588], [240, 570], [252, 555], [322, 554], [356, 462], [352, 425], [330, 350], [274, 290], [270, 262],
+  ].map(at)).reverse());
+  body.holes.push(new THREE.Path(soft([[414, 402], [456, 404], [414, 432]].map(at)).map(([x, y]) => new THREE.Vector2(x, y))));
+  return [disc(-0.042, 0.303, 0.105), body];
+};
 const symbols = {
   developer: [bent([[-0.24, 0.24], [-0.48, 0], [-0.24, -0.24]], 0.105), bar(-0.075, -0.3, 0.075, 0.3, 0.1), bent([[0.24, -0.24], [0.48, 0], [0.24, 0.24]], 0.105)],
   listener: [[-0.4, 0.13], [-0.2, 0.31], [0, 0.2], [0.2, 0.4], [0.4, 0.16]].map(([x, h]) => bar(x, -h, x, h, 0.105)),
@@ -157,6 +168,9 @@ const symbols = {
   bicycle: [hoop(-0.29, -0.14, 0.205, 0.145), hoop(0.29, -0.14, 0.205, 0.145), bent([[-0.29, -0.14], [-0.02, -0.14], [0.2, 0.12], [-0.12, 0.12], [-0.29, -0.14]], 0.05),
     bar(-0.02, -0.14, -0.15, 0.22, 0.05), bar(-0.23, 0.23, -0.07, 0.23, 0.055), bent([[0.29, -0.14], [0.18, 0.27], [0.32, 0.29]], 0.05)],
   freefall: [hoop(0, 0, 0.46, 0.37), bent([[-0.19, 0.03], [0, -0.17], [0.19, 0.03]], 0.09), bar(0, -0.08, 0, 0.21, 0.09)],
+  rockstar: dancer(),
+  // Worn by the skills nobody names before they are found.
+  secret: [bent([...Array.from({ length: 25 }, (_, i) => { const a = Math.PI * (1.02 - 1.27 * (i / 24)); return [0.2 * Math.cos(a), 0.2 + 0.2 * Math.sin(a)]; }), [0.02, -0.06], [0, -0.17]], 0.11), disc(0, -0.36, 0.075)],
 };
 
 /** A symbol cut in thick metal, its edges rounded. */
@@ -175,6 +189,30 @@ function cut(name, shapes, size, depth, turn) {
   return m;
 }
 for (const [name, shapes] of Object.entries(symbols)) parts.push(cut(`Skill_${name}`, shapes, 1.04, 0.06, (g) => g.translate(0, 0, 0.02)));
+/** Round things, not cut: the Ring, its blob, and the light it fires. */
+function solid(name, list) {
+  const m = mesh(name);
+  for (const g of list) {
+    const first = m.points.length, p = g.attributes.position, n = g.attributes.normal;
+    for (let i = 0; i < p.count; i += 1) {
+      m.points.push([p.getX(i), p.getY(i), p.getZ(i)]);
+      m.normals.push([n.getX(i), n.getY(i), n.getZ(i)]);
+      m.uvs.push([0, 0]);
+    }
+    // The poles of a ball have triangles with no surface.
+    const v = (i) => new THREE.Vector3(...m.points[i]);
+    for (let t = 0; t < g.index.count; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => first + g.index.getX(t + k));
+      if (v(b).sub(v(a)).cross(v(c).sub(v(a))).length() > 1e-9) m.index.push(a, b, c);
+    }
+  }
+  return m;
+}
+const beam = (x1, y1, x2, y2, r) => new THREE.CapsuleGeometry(r, Math.hypot(x2 - x1, y2 - y1), 10, 28).rotateZ(Math.atan2(y2 - y1, x2 - x1) - Math.PI / 2).translate((x1 + x2) / 2, (y1 + y2) / 2, 0.06);
+parts.push(solid('Skill_lighteater', [
+  new THREE.TorusGeometry(0.315, 0.082, 28, 96).translate(0, -0.27, 0.05), new THREE.SphereGeometry(0.17, 48, 32).translate(0, 0.105, 0.09),
+  beam(0, 0.395, 0, 0.645, 0.062), beam(-0.25, 0.325, -0.385, 0.465, 0.045), beam(0.25, 0.325, 0.385, 0.465, 0.045),
+]));
 parts.push(cut('Back', symbols.dao, 0.62, 0.012, (g) => g.rotateY(Math.PI).translate(0, 0, -0.1)));
 
 // Every face must look the way its normals do: the app draws only that side.
