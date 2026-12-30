@@ -104,11 +104,36 @@ Both servers can be changed under "Development servers". In the simulator, `xcru
 
 ### Android app
 
+One project, two apps, like the iOS targets: `chromes` (the companion) and `proofs` (the GitHub proof prototype).
+
+```bash
+cd mobile/android && ./gradlew assembleChromesDebug testChromesDebugUnitTest   # JAVA_HOME = Android Studio's JBR
+adb install -r app/build/outputs/apk/chromes/debug/app-chromes-debug.apk
+```
+
+For now the companion is the living Chrome, in native 3D with [Filament](https://github.com/google/filament), and the player's account in the game: it wears what the Chrome they show wears, and they choose another one. TRY ON puts on the accessories their Chromes unlock and the equipment found in the game; the "+" builds a Chrome from a blank one. The model is the game's own; the numbers and the sounds are the iPhone app's. `mobile/scripts/sync-chrome.mjs` updates the model and the accessories on both phones; `mobile/scripts/build-android-shapes.py` makes what it wears and rides ready for Android (run it with `gear` when `ios/SmartSSI/Chrome/Gear` changes); `mobile/scripts/build-android-sky.py` bakes the studio's light.
+
+Signing in opens the game's page in the player's browser, which hands back a code only this app can use (PKCE). The phone's token is sealed with a key of the Android Keystore.
+
+The Ring page is the iPhone's too: the same show, sounds and vibration each time a Ring touches the phone, and the Ring in 3D to turn and look at from near. The app reads a Ring for as long as it is in front, with nothing to press. While it is closed, the Ring opens it by itself up to Android 15; from Android 16 on, its link does, which needs `/.well-known/assetlinks.json` on the game's site with the certificate of the store. Run `mobile/scripts/build-android-shapes.py ring …` when `ios/SmartSSI/Ring` changes. Without a Ring, a debug build takes `adb shell am start -n xyz.chromedao.chromes/xyz.chromedao.smartssi.MainActivity --es rings demo` (or `asleep`, `show`), `--ef ringAt 3.4` to hold the show at that second, and `--es ring "<link>"` for a contact.
+
+Skills shows what the game taught as 3D medals, whose pictures `skills/MedalPaint.kt` paints live. Me holds the player's card, the settings and the deletion of the account. The share button films the card on the phone (`film/`): 1080×1920, six seconds that loop, kept in the app's cache and sent only where the player chooses. Run `mobile/scripts/build-android-shapes.py medals` when the iPhone's medals change. A debug build opens a page with `--es tab chromes|ring|skills|me`, a medal with `--es skill bicycle`, and `--es me show|film|news|privacy|phone|delete`.
+
+Notifications go through Firebase Cloud Messaging. They need `mobile/android/app/src/chromes/google-services.json` (git-ignored) in the app and `FCM_SERVICE_ACCOUNT` on the game's server; without both, the app never mentions them. A debug build without Firebase takes `--es phone <any address>` to try the page, and `--es news <title>` to ring once. `mobile/release-android.sh` builds the signed bundle for the Play Store.
+
+```bash
+# Development: against a local Hub.
+adb reverse tcp:4249 tcp:4249
+adb shell am start -n xyz.chromedao.chromes/xyz.chromedao.smartssi.MainActivity --es hub http://localhost:4249
+# With something on: a model, bicycle, wingsuit, gears or all (one after the other), or build.
+adb shell am start -n xyz.chromedao.chromes/xyz.chromedao.smartssi.MainActivity --es fit wingsuit
+```
+
 ```bash
 mobile/build-android.sh                  # Rust → arm64-v8a .so + Kotlin bindings (Android NDK 27)
-cd mobile/android && ./gradlew assembleDebug   # JAVA_HOME = Android Studio's JBR
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n xyz.chromedao.smartssi.prototype/xyz.chromedao.smartssi.MainActivity -e login <name>
+cd mobile/android && ./gradlew assembleProofsDebug
+adb install -r app/build/outputs/apk/proofs/debug/app-proofs-debug.apk
+adb shell am start -n xyz.chromedao.smartssi.prototype/xyz.chromedao.smartssi.ProofActivity -e login <name>
 ```
 
 Same flow as iOS. The wallet seed comes from the Rust library (Ed25519, address checked against `@solana/kit`) and is stored with `EncryptedSharedPreferences`. From the emulator, the Mac is `10.0.2.2` (notary `10.0.2.2:7047`, issuer `http://10.0.2.2:8787`).
