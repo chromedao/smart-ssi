@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the companion has over the proof prototype: its account in the game. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The real Ring. The app works without it. -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <queries>
+        <!-- The browser the sign-in page opens in. -->
+        <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
+    </queries>
+    <application>
+        <!-- A Ring held to the phone while the app is closed. Up to Android 15 the chip itself opens the app; from Android 16
+             on its link does, once the Hub vouches for the app (/.well-known/assetlinks.json, with the store's key). -->
+        <activity android:name=".MainActivity">
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="https" android:host="play.chromes.io" android:path="/ring" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="play.chromes.io" android:path="/ring" />
+            </intent-filter>
+        </activity>
+        <!-- Where the game's sign-in page sends the player back. -->
+        <activity android:name=".SignedInActivity" android:exported="true" android:noHistory="true" android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="chromes-companion" android:host="signed-in" />
+            </intent-filter>
+        </activity>
+        <!-- The video of the player's card, for the app they send it with and nobody else. -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.film" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/film" />
+        </provider>
+    </application>
+</manifest>

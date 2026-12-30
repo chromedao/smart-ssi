@@ -16,5 +16,7 @@ mobile/android/.gradle/
 mobile/android/app/build/
 mobile/android/build/
 mobile/android/local.properties
-mobile/android/app/src/main/jniLibs/
-mobile/android/app/src/main/java/uniffi/
+mobile/android/app/src/chromes/google-services.json
+*.jks
+mobile/android/app/src/proofs/jniLibs/
+mobile/android/app/src/proofs/java/uniffi/

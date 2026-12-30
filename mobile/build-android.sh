@@ -19,11 +19,11 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C target-feature=+aes,+sha
 (cd core && cargo build --release --lib)
 (cd core && cargo build --release --lib --target aarch64-linux-android)
 
-JNI=android/app/src/main/jniLibs/arm64-v8a
+JNI=android/app/src/proofs/jniLibs/arm64-v8a
 mkdir -p "$JNI"
 cp "$T/aarch64-linux-android/release/libsmart_ssi_mobile.so" "$JNI/"
 "$TOOLS/llvm-strip" "$JNI/libsmart_ssi_mobile.so"
 
 (cd core && cargo run --release --bin uniffi-bindgen -- generate \
-  --library "$T/release/libsmart_ssi_mobile.dylib" --language kotlin --out-dir ../android/app/src/main/java)
+  --library "$T/release/libsmart_ssi_mobile.dylib" --language kotlin --out-dir ../android/app/src/proofs/java)
 echo "android/app ready: $(du -h "$JNI/libsmart_ssi_mobile.so" | cut -f1) native library + Kotlin bindings"

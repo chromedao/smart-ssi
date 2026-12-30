@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Pull the Chrome and what it wears from chromedao/chrome-avatar, the single source the game and the
- * site share, and convert them for RealityKit. Only what changed is converted: mobile/chrome-avatar.json
+ * site share, and convert them for RealityKit and for Android (which takes the avatar as it is). Only what changed is converted: mobile/chrome-avatar.json
  * pins the version and remembers the checksum each file was made from.
  *
  *   node mobile/scripts/sync-chrome.mjs                      # the pinned version
@@ -53,11 +53,24 @@ try {
   const ids = readdirSync(traits).filter((name) => name.endsWith('.glb')).map((name) => name.slice(0, -4)).sort();
   for (const id of ids) sources[id] = sha(join(traits, `${id}.glb`));
 
-  if (pin.sources[AVATAR] !== sources[AVATAR]) convert('build-chrome-usdz.py', join(tmp, AVATAR), join(chrome, 'Chrome.usdz'));
+  // Android's Filament reads the game's own file.
+  copyFileSync(join(tmp, AVATAR), join(mobile, 'android/app/src/main/assets/Chrome.glb'));
+  if (pin.sources[AVATAR] !== sources[AVATAR]) {
+    convert('build-chrome-usdz.py', join(tmp, AVATAR), join(chrome, 'Chrome.usdz'));
+    convert('build-android-skin.py', join(tmp, AVATAR), join(mobile, 'android/app/src/main/assets/Bare.png'));
+  }
   const changed = ids.filter((id) => pin.sources[id] !== sources[id] || !existsSync(join(chrome, 'Traits', `${id}.usdz`)));
   if (changed.length) convert('build-traits-usdz.py', traits, join(chrome, 'Traits'), ...changed);
   for (const file of readdirSync(join(chrome, 'Traits'))) {
     if (file.endsWith('.usdz') && !ids.includes(file.slice(0, -5))) rmSync(join(chrome, 'Traits', file));
+  }
+  // The same accessories for Android: a model keeps its pictures beside it.
+  const android = join(mobile, 'android/app/src/main/assets/traits');
+  const stale = ids.filter((id) => pin.sources[id] !== sources[id] || !existsSync(join(android, `${id}.shape`)));
+  if (stale.length) convert('build-android-shapes.py', 'traits', traits, android, ...stale);
+  for (const file of readdirSync(android)) {
+    const id = file.match(/^(.+?)(\.shape|-\d+\.webp)$/)?.[1];
+    if (id && !ids.includes(id)) rmSync(join(android, file));
   }
   pin.sources = sources;
   writeFileSync(pinPath, `${JSON.stringify(pin, null, 2)}\n`);
