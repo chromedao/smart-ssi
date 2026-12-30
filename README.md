@@ -119,7 +119,7 @@ The Ring page is the iPhone's too: the same show, sounds and vibration each time
 
 Skills shows what the game taught as 3D medals, whose pictures `skills/MedalPaint.kt` paints live. Me holds the player's card, the settings and the deletion of the account. The share button films the card on the phone (`film/`): 1080×1920, six seconds that loop, kept in the app's cache and sent only where the player chooses. Run `mobile/scripts/build-android-shapes.py medals` when the iPhone's medals change. A debug build opens a page with `--es tab chromes|ring|skills|me`, a medal with `--es skill bicycle`, and `--es me show|film|news|privacy|phone|delete`.
 
-Notifications go through Firebase Cloud Messaging. They need `mobile/android/app/src/chromes/google-services.json` (git-ignored) in the app and `FCM_SERVICE_ACCOUNT` on the game's server; without both, the app never mentions them. A debug build without Firebase takes `--es phone <any address>` to try the page, and `--es news <title>` to ring once. `mobile/release-android.sh` builds the signed bundle for the Play Store.
+Notifications go through Firebase Cloud Messaging. They need `mobile/android/app/src/chromes/google-services.json` (git-ignored) in the app; the live game sends them, without any key. Without that file, the app never mentions them. A debug build without Firebase takes `--es phone <any address>` to try the page, and `--es news <title>` to ring once. `mobile/release-android.sh` builds the signed bundle for the Play Store.
 
 ```bash
 # Development: against a local Hub.
